@@ -66,25 +66,37 @@ return 1
         }
     }
 
+    std::string_view cache_key_prefix(std::string_view key)
+    {
+        return key.substr(0, key.find(':'));
+    }
+
     std::optional<std::string> CacheAside::get(const std::string &key)
     {
         const auto full_key = make_key(key);
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!ensure_connected_locked())
-            return std::nullopt;
-        try
+        std::optional<std::string> value;
+        CacheLookup result = CacheLookup::error;
         {
-            const auto value = redis_.get(full_key);
-            if (value.empty() && redis_.exists(full_key) == 0)
-                return std::nullopt;
-            return value;
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (ensure_connected_locked())
+            {
+                try
+                {
+                    auto v = redis_.get(full_key);
+                    if (!v.empty() || redis_.exists(full_key) != 0)
+                        value = std::move(v);
+                    result = value ? CacheLookup::hit : CacheLookup::miss;
+                }
+                catch (const std::exception &e)
+                {
+                    LOG_WARN << "cache get failed for " << full_key
+                             << ", treating as miss: " << e.what();
+                }
+            }
         }
-        catch (const std::exception &e)
-        {
-            LOG_WARN << "cache get failed for " << full_key
-                     << ", treating as miss: " << e.what();
-            return std::nullopt;
-        }
+        if (config_.on_lookup)
+            config_.on_lookup(cache_key_prefix(key), result);
+        return value;
     }
 
     bool CacheAside::put(const std::string &key,

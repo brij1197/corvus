@@ -1,6 +1,7 @@
 #include <drogon/drogon.h>
 #include "corvus/gateway/router.h"
 #include "corvus/gateway/metrics_middleware.h"
+#include "corvus/metrics/periodic_task.h"
 #include "corvus/gateway/blocking_executor.h"
 #include "corvus/gateway/health_probe.h"
 #include "corvus/gateway/rate_limiter.h"
@@ -20,11 +21,14 @@
 #include "corvus/version.h"
 #include "corvus/api/response.h"
 #include "corvus/api/request_id.h"
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace
 {
@@ -36,6 +40,14 @@ namespace
     // Beyond this many waiting requests, shed load with 503 rather than let
     // latency grow without bound.
     constexpr std::size_t kMaxQueuedRequests = 256;
+    // corvus_managed_resources is a full-table GROUP BY, so it is refreshed on
+    // this schedule rather than per scrape. Matches the 15 s scrape interval.
+    constexpr std::chrono::seconds kResourceCountInterval{15};
+
+    corvus::metrics::Sample sample(double value, prometheus::Labels labels = {})
+    {
+        return {std::move(labels), value};
+    }
 
     std::string env_or(const char *var, const char *fallback)
     {
@@ -64,6 +76,10 @@ int main(int argc, char *argv[])
             << (result.healthy ? "ok: " : "unhealthy: ") << result.detail << "\n";
         return result.healthy ? 0 : 1;
     }
+
+    // Created first: the pool, caches and validators report into it.
+    auto metrics = std::make_shared<corvus::metrics::Metrics>(
+        std::string{corvus::version::string()});
 
     std::shared_ptr<corvus::auth::JwtValidator> jwt_validator;
     try
@@ -95,6 +111,10 @@ int main(int argc, char *argv[])
             corvus::db::connection_string_from_env();
         pool_config.min_connections = 2;
         pool_config.max_connections = kDbPoolSize;
+        pool_config.on_acquire = [metrics](std::chrono::nanoseconds waited, std::string_view outcome)
+        {
+            metrics->observe_db_acquire(std::chrono::duration<double>(waited).count(), outcome);
+        };
 
         pg_pool = std::make_shared<corvus::db::PgPool>(pool_config);
         LOG_INFO << "PostgreSQL pool ready (" << pg_pool->size()
@@ -107,6 +127,22 @@ int main(int argc, char *argv[])
     }
 
     api_key_validator->set_lookup(corvus::auth::make_pg_api_key_lookup(pg_pool));
+    api_key_validator->set_cache_observer(
+        [metrics](corvus::db::CacheLookup result)
+        {
+            switch (result)
+            {
+            case corvus::db::CacheLookup::hit:
+                metrics->record_cache_hit("apikeys");
+                break;
+            case corvus::db::CacheLookup::miss:
+                metrics->record_cache_miss("apikeys");
+                break;
+            case corvus::db::CacheLookup::error:
+                metrics->record_cache_error("apikeys");
+                break;
+            }
+        });
 
     if (env_flag("CORVUS_RUN_MIGRATIONS", true))
     {
@@ -143,7 +179,23 @@ int main(int argc, char *argv[])
     {
         redis = std::make_shared<corvus::db::RedisConnection>(
             corvus::db::redis_config_from_env());
-        cache = std::make_shared<corvus::db::CacheAside>(*redis);
+        corvus::db::CacheConfig cache_config;
+        cache_config.on_lookup = [metrics](std::string_view prefix, corvus::db::CacheLookup result)
+        {
+            switch (result)
+            {
+            case corvus::db::CacheLookup::hit:
+                metrics->record_cache_hit(prefix);
+                break;
+            case corvus::db::CacheLookup::miss:
+                metrics->record_cache_miss(prefix);
+                break;
+            case corvus::db::CacheLookup::error:
+                metrics->record_cache_error(prefix);
+                break;
+            }
+        };
+        cache = std::make_shared<corvus::db::CacheAside>(*redis, cache_config);
         LOG_INFO << "Redis cache ready";
     }
     catch (const std::exception &e)
@@ -158,11 +210,84 @@ int main(int argc, char *argv[])
         std::make_shared<corvus::resources::ResourceService>(
             resource_repository, cache);
 
+    resource_service->set_operation_observer(
+        [metrics](std::string_view operation, std::string_view outcome, double seconds)
+        { metrics->observe_resource_operation(operation, outcome, seconds); });
+
     auto executor = std::make_shared<corvus::gateway::BlockingExecutor>(
         kWorkerThreads, kMaxQueuedRequests);
 
-    auto metrics = std::make_shared<corvus::metrics::Metrics>(
-        std::string{corvus::version::string()});
+    metrics->add_sampled_gauge(
+        "corvus_db_pool_connections", "Postgres connections, by state.",
+        [pool = std::weak_ptr(pg_pool)]
+        {
+            const auto p = pool.lock();
+            if (!p)
+                return std::vector<corvus::metrics::Sample>{};
+            const auto in_use = static_cast<double>(p->in_use());
+            const auto total = static_cast<double>(p->size());
+            return std::vector{sample(in_use, {{"state", "in_use"}}),
+                               sample(total - in_use, {{"state", "idle"}})};
+        });
+    metrics->add_sampled_gauge(
+        "corvus_db_pool_max_connections", "Most Postgres connections the pool will open.",
+        [] { return std::vector{sample(static_cast<double>(kDbPoolSize))}; });
+    metrics->add_sampled_gauge(
+        "corvus_executor_threads", "Worker threads for blocking work.",
+        [ex = std::weak_ptr(executor)]
+        {
+            const auto e = ex.lock();
+            return e ? std::vector{sample(static_cast<double>(e->threads()))}
+                     : std::vector<corvus::metrics::Sample>{};
+        });
+    metrics->add_sampled_gauge(
+        "corvus_executor_busy_threads", "Worker threads running a task right now.",
+        [ex = std::weak_ptr(executor)]
+        {
+            const auto e = ex.lock();
+            return e ? std::vector{sample(static_cast<double>(e->busy()))}
+                     : std::vector<corvus::metrics::Sample>{};
+        });
+    metrics->add_sampled_gauge(
+        "corvus_executor_queue_depth", "Requests waiting for a worker thread.",
+        [ex = std::weak_ptr(executor)]
+        {
+            const auto e = ex.lock();
+            return e ? std::vector{sample(static_cast<double>(e->queued()))}
+                     : std::vector<corvus::metrics::Sample>{};
+        });
+    metrics->add_sampled_gauge(
+        "corvus_executor_queue_capacity", "Most requests that may wait; beyond it they get 503.",
+        [ex = std::weak_ptr(executor)]
+        {
+            const auto e = ex.lock();
+            return e ? std::vector{sample(static_cast<double>(e->max_queued()))}
+                     : std::vector<corvus::metrics::Sample>{};
+        });
+    metrics->add_sampled_counter(
+        "corvus_executor_rejected_total", "Requests shed with 503 because the queue was full.",
+        [ex = std::weak_ptr(executor)]
+        {
+            const auto e = ex.lock();
+            return e ? std::vector{sample(static_cast<double>(e->rejected()))}
+                     : std::vector<corvus::metrics::Sample>{};
+        });
+
+    corvus::metrics::PeriodicTask resource_counts(
+        kResourceCountInterval,
+        [resource_repository, metrics]
+        {
+            std::vector<corvus::metrics::ResourceCount> counts;
+            for (auto &row : resource_repository->count_by_kind_status())
+                counts.push_back({std::move(row.kind), std::move(row.status),
+                                  static_cast<double>(row.count)});
+            const auto now = std::chrono::duration<double>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+            metrics->set_resource_counts(std::move(counts), now);
+        },
+        [](const std::exception &e)
+        { LOG_WARN << "refreshing corvus_managed_resources failed: " << e.what(); });
 
     corvus::gateway::register_request_id_middleware();
     corvus::gateway::register_http_metrics(metrics);

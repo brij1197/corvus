@@ -181,4 +181,20 @@ namespace corvus::resources
 
         return !result.empty();
     }
+    std::vector<KindStatusCount> ResourceRepository::count_by_kind_status()
+    {
+        auto conn = pool_->acquire();
+        pqxx::work txn(conn.get());
+        txn.exec("SET LOCAL statement_timeout = '5s'");
+        const auto result = txn.exec(
+            "SELECT kind, status, count(*) FROM resources GROUP BY kind, status");
+        txn.commit();
+
+        std::vector<KindStatusCount> out;
+        out.reserve(static_cast<std::size_t>(result.size()));
+        for (const auto &row : result)
+            out.push_back({row[0].as<std::string>(), row[1].as<std::string>(),
+                           row[2].as<long long>()});
+        return out;
+    }
 } // namespace corvus::resources

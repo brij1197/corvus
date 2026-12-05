@@ -242,3 +242,27 @@ TEST_F(VersionedCacheTest, RacingReadersNeverCacheAPreWriteValue)
         EXPECT_EQ(*cached, "300");
     }
 }
+TEST(CacheKeyPrefixTest, IsTheFirstSegment)
+{
+    EXPECT_EQ(cache_key_prefix("resource:abc:def"), "resource");
+    EXPECT_EQ(cache_key_prefix("nocolon"), "nocolon");
+    EXPECT_EQ(cache_key_prefix(""), "");
+}
+
+TEST_F(VersionedCacheTest, ReportsHitsAndMissesByPrefix)
+{
+    std::vector<std::pair<std::string, CacheLookup>> seen;
+    CacheConfig cc;
+    cc.key_prefix = "corvus-test:";
+    cc.on_lookup = [&](std::string_view prefix, CacheLookup result)
+    { seen.emplace_back(std::string(prefix), result); };
+    CacheAside observed(*redis_, cc);
+
+    EXPECT_FALSE(observed.get(key_));
+    ASSERT_TRUE(observed.put(key_, "v", 60));
+    EXPECT_EQ(observed.get(key_), "v");
+
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_EQ(seen[0], std::make_pair(std::string("vtest"), CacheLookup::miss));
+    EXPECT_EQ(seen[1], std::make_pair(std::string("vtest"), CacheLookup::hit));
+}

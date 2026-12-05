@@ -521,3 +521,21 @@ TEST_F(ApiKeyValidatorTest, RecoversWhenParkedConnectionsDie)
 
     EXPECT_EQ(v.validate(raw).client_id, "svc-restart");
 }
+TEST_F(ApiKeyValidatorTest, ReportsWhetherKeysCameFromTheCache)
+{
+    FakeKeyStore db;
+    const auto raw = unique_raw("observed");
+    db.add(raw, {"client-pg", "read", std::nullopt});
+    corvus::auth::ApiKeyValidator v(local_config(), db.lookup());
+
+    std::vector<corvus::db::CacheLookup> seen;
+    v.set_cache_observer([&](corvus::db::CacheLookup r)
+                         { seen.push_back(r); });
+
+    v.validate(raw); // from Postgres, then cached
+    v.validate(raw); // from Redis
+
+    EXPECT_EQ(seen, (std::vector<corvus::db::CacheLookup>{corvus::db::CacheLookup::miss,
+                                                          corvus::db::CacheLookup::hit}));
+    redis_del(cache_key_for(raw));
+}

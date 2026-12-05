@@ -90,3 +90,141 @@ TEST(MetricsTest, NegativeDurationIsClampedToZero)
         m.serialize(),
         "http_request_duration_seconds_sum{endpoint=\"/health\",method=\"GET\",status=\"200\"} 0"));
 }
+
+TEST(MetricsTest, RecordsResourceOperationsByOperationAndOutcome)
+{
+    Metrics m("test");
+    m.observe_resource_operation("get", "ok", 0.002);
+    m.observe_resource_operation("get", "ok", 0.004);
+    m.observe_resource_operation("get", "not_found", 0.001);
+    m.observe_resource_operation("create", "conflict", 0.003);
+
+    const auto out = m.serialize();
+    EXPECT_TRUE(contains(out, "# TYPE corvus_resource_operation_duration_seconds histogram"));
+    EXPECT_TRUE(contains(
+        out, "corvus_resource_operation_duration_seconds_count{operation=\"get\",outcome=\"ok\"} 2"))
+        << out;
+    EXPECT_TRUE(contains(
+        out, "corvus_resource_operation_duration_seconds_count{operation=\"get\",outcome=\"not_found\"} 1"));
+    EXPECT_TRUE(contains(
+        out, "corvus_resource_operation_duration_seconds_count{operation=\"create\",outcome=\"conflict\"} 1"));
+}
+
+TEST(MetricsTest, CountsCacheLookupsByPrefix)
+{
+    Metrics m("test");
+    m.record_cache_hit("resource");
+    m.record_cache_hit("resource");
+    m.record_cache_miss("resource");
+    m.record_cache_hit("apikeys");
+    m.record_cache_error("resource");
+
+    const auto out = m.serialize();
+    EXPECT_TRUE(contains(out, "cache_hits_total{prefix=\"resource\"} 2")) << out;
+    EXPECT_TRUE(contains(out, "cache_misses_total{prefix=\"resource\"} 1"));
+    EXPECT_TRUE(contains(out, "cache_hits_total{prefix=\"apikeys\"} 1"));
+    EXPECT_TRUE(contains(out, "cache_errors_total{prefix=\"resource\"} 1"));
+}
+
+TEST(MetricsTest, RecordsPoolAcquireWaitsByOutcome)
+{
+    Metrics m("test");
+    m.observe_db_acquire(0.00005, "ok");
+    m.observe_db_acquire(5.0, "timeout");
+
+    const auto out = m.serialize();
+    EXPECT_TRUE(contains(
+        out, "corvus_db_pool_acquire_duration_seconds_bucket{outcome=\"ok\",le=\"0.0001\"} 1"))
+        << out;
+    EXPECT_TRUE(contains(out, "corvus_db_pool_acquire_duration_seconds_count{outcome=\"timeout\"} 1"));
+}
+
+TEST(MetricsTest, ResourceCountsReplaceThePreviousSet)
+{
+    Metrics m("test");
+    m.set_resource_counts({{"server", "active", 3}, {"db", "provisioning", 1}}, 1000);
+    auto out = m.serialize();
+    EXPECT_TRUE(contains(out, "corvus_managed_resources{kind=\"server\",status=\"active\"} 3")) << out;
+    EXPECT_TRUE(contains(out, "corvus_managed_resources{kind=\"db\",status=\"provisioning\"} 1"));
+    EXPECT_TRUE(contains(out, "corvus_managed_resources_refreshed_timestamp_seconds 1000"));
+
+    m.set_resource_counts({{"server", "active", 3}, {"db", "active", 1}}, 1015);
+    out = m.serialize();
+    EXPECT_FALSE(contains(out, "status=\"provisioning\"")) << out;
+    EXPECT_TRUE(contains(out, "corvus_managed_resources{kind=\"db\",status=\"active\"} 1"));
+    EXPECT_TRUE(contains(out, "corvus_managed_resources_refreshed_timestamp_seconds 1015"));
+}
+
+TEST(MetricsTest, CapResourceSeriesKeepsTheLargestAndSumsTheRest)
+{
+    using corvus::metrics::cap_resource_series;
+    using corvus::metrics::ResourceCount;
+
+    const std::vector<ResourceCount> small{{"a", "x", 1}, {"b", "x", 2}};
+    EXPECT_EQ(cap_resource_series(small, 3).size(), 2u) << "under the cap: unchanged";
+
+    const auto capped = cap_resource_series(
+        {{"a", "x", 1}, {"b", "x", 5}, {"c", "x", 3}, {"d", "x", 2}, {"e", "x", 4}}, 3);
+    ASSERT_EQ(capped.size(), 3u);
+    EXPECT_EQ(capped[0].kind, "b");
+    EXPECT_EQ(capped[1].kind, "e");
+    EXPECT_EQ(capped[2].kind, "other");
+    EXPECT_EQ(capped[2].count, 1 + 3 + 2);
+}
+
+TEST(MetricsTest, CapResourceSeriesMergesIntoARealOtherEntry)
+{
+    const auto capped = corvus::metrics::cap_resource_series(
+        {{"other", "other", 10}, {"b", "x", 5}, {"c", "x", 1}, {"d", "x", 1}}, 3);
+    ASSERT_EQ(capped.size(), 2u);
+    EXPECT_EQ(capped[0].kind, "other");
+    EXPECT_EQ(capped[0].count, 10 + 1 + 1);
+}
+
+TEST(MetricsTest, ResourceSeriesAreCapped)
+{
+    Metrics m("test");
+    std::vector<corvus::metrics::ResourceCount> many;
+    for (int i = 0; i < 500; ++i)
+        many.push_back({"kind-" + std::to_string(i), "s", 1});
+    m.set_resource_counts(many, 0);
+
+    const auto out = m.serialize();
+    std::size_t series = 0;
+    for (std::size_t pos = 0; (pos = out.find("corvus_managed_resources{", pos)) != std::string::npos; ++pos)
+        ++series;
+    EXPECT_EQ(series, corvus::metrics::kMaxResourceSeries);
+}
+
+TEST(MetricsTest, SampledMetricsAreReadAtScrapeTime)
+{
+    Metrics m("test");
+    int depth = 3;
+    m.add_sampled_gauge("test_queue_depth", "Queue depth.", [&]
+                        { return std::vector<corvus::metrics::Sample>{{{}, double(depth)}}; });
+    m.add_sampled_counter("test_rejected_total", "Rejections.", []
+                          { return std::vector<corvus::metrics::Sample>{{{{"reason", "full"}}, 7}}; });
+
+    auto out = m.serialize();
+    EXPECT_TRUE(contains(out, "# TYPE test_queue_depth gauge")) << out;
+    EXPECT_TRUE(contains(out, "test_queue_depth 3"));
+    EXPECT_TRUE(contains(out, "# TYPE test_rejected_total counter"));
+    EXPECT_TRUE(contains(out, "test_rejected_total{reason=\"full\"} 7"));
+
+    depth = 9;
+    EXPECT_TRUE(contains(m.serialize(), "test_queue_depth 9"));
+}
+
+TEST(MetricsTest, ThrowingSamplerIsLeftOutWithoutBreakingTheScrape)
+{
+    Metrics m("test");
+    m.add_sampled_gauge("test_broken", "Throws.", []() -> std::vector<corvus::metrics::Sample>
+                        { throw std::runtime_error("boom"); });
+    m.add_sampled_gauge("test_fine", "Works.", []
+                        { return std::vector<corvus::metrics::Sample>{{{}, 1}}; });
+
+    const auto out = m.serialize();
+    EXPECT_FALSE(contains(out, "test_broken"));
+    EXPECT_TRUE(contains(out, "test_fine 1"));
+    EXPECT_TRUE(contains(out, "corvus_build_info"));
+}

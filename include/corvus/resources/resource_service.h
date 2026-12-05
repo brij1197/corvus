@@ -2,7 +2,9 @@
 #include "corvus/db/cache_aside.h"
 #include "corvus/resources/resource.h"
 #include "corvus/resources/resource_repository.h"
+#include <functional>
 #include <memory>
+#include <string_view>
 #include <stdexcept>
 #include <string>
 
@@ -35,10 +37,18 @@ namespace corvus::resources
 
         void remove(const std::string &client_id, const std::string &id);
 
+        using OperationObserver =
+            std::function<void(std::string_view operation, std::string_view outcome, double seconds)>;
+        void set_operation_observer(OperationObserver observer) { observer_ = std::move(observer); }
+
     private:
+        template <typename Fn>
+        auto observed(std::string_view operation, Fn &&fn) -> decltype(fn());
+
         std::string cache_key(const std::string &client_id, const std::string &id) const;
 
         std::shared_ptr<ResourceRepository> repository_;
         std::shared_ptr<db::CacheAside> cache_;
+        OperationObserver observer_;
     };
 } // namespace corvus::resources

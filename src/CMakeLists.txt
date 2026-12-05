@@ -42,14 +42,18 @@ find_package(prometheus-cpp CONFIG REQUIRED)
 
 add_library(corvus-metrics STATIC
   metrics/metrics.cpp
+  metrics/periodic_task.cpp
 )
 
 target_include_directories(corvus-metrics PUBLIC
   ${CMAKE_SOURCE_DIR}/include
 )
 
+find_package(Threads REQUIRED)
+
 target_link_libraries(corvus-metrics PUBLIC
   prometheus-cpp::core
+  Threads::Threads
 )
 
 target_compile_features(corvus-metrics PUBLIC cxx_std_20)
