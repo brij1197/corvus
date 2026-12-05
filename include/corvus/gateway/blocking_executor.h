@@ -1,5 +1,7 @@
 #pragma once
+#include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -24,6 +26,11 @@ namespace corvus::gateway
 
         std::size_t threads() const noexcept { return workers_.size(); }
         std::size_t queued() const;
+        std::size_t max_queued() const noexcept { return max_queued_; }
+
+        std::size_t busy() const noexcept { return busy_.load(); }
+
+        std::uint64_t rejected() const noexcept { return rejected_.load(); }
 
     private:
         void run();
@@ -33,6 +40,8 @@ namespace corvus::gateway
         std::condition_variable cv_;
         std::deque<std::function<void()>> queue_;
         bool stopping_{false};
+        std::atomic<std::size_t> busy_{0};
+        std::atomic<std::uint64_t> rejected_{0};
         std::vector<std::thread> workers_;
     };
 } // namespace corvus::gateway

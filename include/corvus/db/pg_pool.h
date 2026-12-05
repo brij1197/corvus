@@ -8,6 +8,7 @@
 #include <queue>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace corvus::db
 {
@@ -29,6 +30,7 @@ namespace corvus::db
         std::size_t max_connections{10};
         std::chrono::milliseconds acquire_timeout{5000};
         std::function<std::unique_ptr<pqxx::connection>(const std::string &)> connect{};
+        std::function<void(std::chrono::nanoseconds waited, std::string_view outcome)> on_acquire{};
     };
 
     class PgConnection
@@ -65,12 +67,15 @@ namespace corvus::db
 
         std::size_t size() const;
 
+        std::size_t in_use() const;
+
         const PoolConfig &config() const noexcept { return config_; }
 
         PgPool(const PgPool &) = delete;
         PgPool &operator=(const PgPool &) = delete;
 
     private:
+        PgConnection acquire_unobserved();
         std::unique_ptr<pqxx::connection> make_connection();
         void return_connection(std::unique_ptr<pqxx::connection> conn);
 

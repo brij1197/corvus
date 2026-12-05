@@ -32,8 +32,13 @@ namespace corvus::gateway
     {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (stopping_ || queue_.size() >= max_queued_)
+            if (stopping_)
                 return false;
+            if (queue_.size() >= max_queued_)
+            {
+                ++rejected_;
+                return false;
+            }
             queue_.push_back(std::move(task));
         }
         cv_.notify_one();
@@ -66,6 +71,7 @@ namespace corvus::gateway
                 task = std::move(queue_.front());
                 queue_.pop_front();
             }
+            ++busy_;
             try
             {
                 task();
@@ -74,6 +80,7 @@ namespace corvus::gateway
             {
                 // Tasks report their own errors; one must never kill a worker.
             }
+            --busy_;
         }
     }
 

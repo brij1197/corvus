@@ -89,7 +89,10 @@ TEST(ConnectionStringTest, DefaultHostIsLocalhost)
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -167,4 +170,38 @@ TEST(PgPoolLiveTest, FailedConnectFreesItsSlot)
 
     fail = false;
     EXPECT_NO_THROW(pool.acquire());
+}
+TEST(PgPoolLiveTest, ReportsEveryAcquireWithItsOutcome)
+{
+    if (!postgres_available())
+        GTEST_SKIP() << "Postgres not reachable";
+    using namespace std::chrono_literals;
+
+    std::mutex m;
+    std::vector<std::string> outcomes;
+    PoolConfig cfg;
+    cfg.connection_string = connection_string_from_env();
+    cfg.min_connections = 1;
+    cfg.max_connections = 1;
+    cfg.acquire_timeout = 100ms;
+    cfg.on_acquire = [&](std::chrono::nanoseconds waited, std::string_view outcome)
+    {
+        std::lock_guard<std::mutex> lock(m);
+        outcomes.emplace_back(outcome);
+        if (outcome == "timeout")
+        {
+            EXPECT_GE(waited, 100ms);
+        }
+    };
+    PgPool pool(cfg);
+
+    {
+        auto held = pool.acquire();
+        EXPECT_EQ(pool.in_use(), 1u);
+        EXPECT_THROW(pool.acquire(), DbPoolExhausted);
+    }
+    EXPECT_EQ(pool.in_use(), 0u);
+
+    std::lock_guard<std::mutex> lock(m);
+    EXPECT_EQ(outcomes, (std::vector<std::string>{"ok", "timeout"}));
 }

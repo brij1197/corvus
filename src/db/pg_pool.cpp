@@ -74,6 +74,32 @@ namespace corvus::db
 
     PgConnection PgPool::acquire()
     {
+        if (!config_.on_acquire)
+            return acquire_unobserved();
+
+        const auto start = std::chrono::steady_clock::now();
+        auto report = [&](std::string_view outcome)
+        { config_.on_acquire(std::chrono::steady_clock::now() - start, outcome); };
+        try
+        {
+            auto conn = acquire_unobserved();
+            report("ok");
+            return conn;
+        }
+        catch (const DbPoolExhausted &)
+        {
+            report("timeout");
+            throw;
+        }
+        catch (...)
+        {
+            report("error");
+            throw;
+        }
+    }
+
+    PgConnection PgPool::acquire_unobserved()
+    {
         auto wrap = [this](std::unique_ptr<pqxx::connection> conn)
         {
             return PgConnection(
@@ -132,6 +158,12 @@ namespace corvus::db
     {
         std::lock_guard<std::mutex> lock(mutex_);
         return total_;
+    }
+
+    std::size_t PgPool::in_use() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return total_ - idle_.size();
     }
 
     std::unique_ptr<pqxx::connection> PgPool::make_connection()

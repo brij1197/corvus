@@ -5,15 +5,28 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace corvus::db
 {
+    enum class CacheLookup
+    {
+        hit,
+        miss,
+        error,
+    };
+
+    using CacheLookupObserver = std::function<void(std::string_view prefix, CacheLookup)>;
+
     struct CacheConfig
     {
         int default_ttl_seconds{300};
         std::string key_prefix{"corvus:"};
         int version_ttl_seconds{600};
+        CacheLookupObserver on_lookup{};
     };
+
+    std::string_view cache_key_prefix(std::string_view key);
 
     class CacheAside
     {

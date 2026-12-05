@@ -104,3 +104,25 @@ TEST(BlockingExecutorTest, DestructorRunsQueuedWorkThenJoins)
     }
     EXPECT_EQ(ran, 8);
 }
+TEST(BlockingExecutorTest, CountsRejectionsAndBusyWorkers)
+{
+    BlockingExecutor ex(1, 1);
+    std::promise<void> release, started;
+    auto gate = release.get_future().share();
+
+    ASSERT_TRUE(ex.try_submit([&, gate]
+                              { started.set_value(); gate.wait(); }));
+    started.get_future().wait();
+    EXPECT_EQ(ex.busy(), 1u);
+    EXPECT_EQ(ex.max_queued(), 1u);
+
+    EXPECT_TRUE(ex.try_submit([] {}));  // fills the queue
+    EXPECT_FALSE(ex.try_submit([] {})); // turned away
+    EXPECT_FALSE(ex.try_submit([] {}));
+    EXPECT_EQ(ex.rejected(), 2u);
+
+    release.set_value();
+    for (int i = 0; i < 200 && (ex.busy() != 0 || ex.queued() != 0); ++i)
+        std::this_thread::sleep_for(5ms);
+    EXPECT_EQ(ex.busy(), 0u);
+}

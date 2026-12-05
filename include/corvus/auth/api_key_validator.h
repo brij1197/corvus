@@ -1,4 +1,5 @@
 #pragma once
+#include "corvus/db/cache_aside.h"
 #include "corvus/db/redis_connection.h"
 #include <chrono>
 #include <functional>
@@ -65,11 +66,17 @@ namespace corvus::auth
 
         void set_lookup(ApiKeyLookup lookup) { lookup_ = std::move(lookup); }
 
+        void set_cache_observer(std::function<void(db::CacheLookup)> observer)
+        {
+            cache_observer_ = std::move(observer);
+        }
+
     private:
         static constexpr std::size_t kMaxIdleConnections = 8;
 
         db::RedisConfig config_;
         ApiKeyLookup lookup_;
+        std::function<void(db::CacheLookup)> cache_observer_;
 
         mutable std::mutex idle_mutex_;
         mutable std::vector<std::unique_ptr<db::RedisConnection>> idle_;

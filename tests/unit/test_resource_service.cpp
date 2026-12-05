@@ -260,3 +260,27 @@ TEST_F(ResourceServiceTest, ListPropagatesInvalidCursorError)
     filter.cursor = "not-valid-base64!!!";
     EXPECT_THROW(service_->list(client_id_, filter), InvalidCursorError);
 }
+TEST_F(ResourceServiceTest, ReportsEachOperationWithItsOutcome)
+{
+    std::vector<std::pair<std::string, std::string>> seen;
+    service_->set_operation_observer(
+        [&](std::string_view op, std::string_view outcome, double seconds)
+        {
+            EXPECT_GE(seconds, 0.0);
+            seen.emplace_back(std::string(op), std::string(outcome));
+        });
+
+    const auto created = service_->create(client_id_, make_request("observed"));
+    service_->get(client_id_, created.id);
+    EXPECT_THROW(service_->create(client_id_, make_request("observed")), ResourceAlreadyExists);
+    EXPECT_THROW(service_->get(client_id_, "00000000-0000-4000-8000-000000000000"), ResourceNotFound);
+    ListFilter bad;
+    bad.cursor = "@@@@";
+    EXPECT_THROW(service_->list(client_id_, bad), InvalidCursorError);
+    service_->remove(client_id_, created.id);
+
+    const std::vector<std::pair<std::string, std::string>> expected{
+        {"create", "ok"}, {"get", "ok"}, {"create", "conflict"},
+        {"get", "not_found"}, {"list", "invalid"}, {"delete", "ok"}};
+    EXPECT_EQ(seen, expected);
+}

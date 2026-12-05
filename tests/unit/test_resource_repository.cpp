@@ -3,6 +3,7 @@
 #include "corvus/db/pg_pool.h"
 #include <cstdlib>
 #include <random>
+#include <map>
 #include <sstream>
 
 using namespace corvus::resources;
@@ -350,4 +351,23 @@ TEST_F(ResourceRepositoryTest, ListEmptyForClientWithNoResources)
     pqxx::work cleanup(conn.get());
     cleanup.exec_params("DELETE FROM clients WHERE id = $1::uuid", empty_client_id);
     cleanup.commit();
+}
+TEST_F(ResourceRepositoryTest, CountsByKindAndStatus)
+{
+    const std::string kind_a = "count-a-" + client_id_.substr(0, 8);
+    const std::string kind_b = "count-b-" + client_id_.substr(0, 8);
+    for (int i = 0; i < 3; ++i)
+        repo_->create(client_id_, make_request("ca-" + std::to_string(i), kind_a));
+    auto req = make_request("cb-0", kind_b);
+    req.status = "active";
+    repo_->create(client_id_, req);
+
+    std::map<std::pair<std::string, std::string>, long long> got;
+    for (const auto &row : repo_->count_by_kind_status())
+        if (row.kind == kind_a || row.kind == kind_b)
+            got[{row.kind, row.status}] = row.count;
+
+    EXPECT_EQ(got.size(), 2u);
+    EXPECT_EQ((got[{kind_a, "unknown"}]), 3);
+    EXPECT_EQ((got[{kind_b, "active"}]), 1);
 }

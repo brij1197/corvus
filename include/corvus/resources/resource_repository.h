@@ -23,6 +23,13 @@ namespace corvus::resources
         bool has_more{false};
     };
 
+    struct KindStatusCount
+    {
+        std::string kind;
+        std::string status;
+        long long count{0};
+    };
+
     struct InvalidCursorError : std::runtime_error
     {
         using std::runtime_error::runtime_error;
@@ -38,6 +45,8 @@ namespace corvus::resources
         ListResult list(const std::string &client_id, const ListFilter &filter);
         std::optional<Resource> update(const std::string &client_id, const std::string &id, const UpdateResourceRequest &req);
         bool remove(const std::string &client_id, const std::string &id);
+
+        std::vector<KindStatusCount> count_by_kind_status();
 
     private:
         std::shared_ptr<db::PgPool> pool_;
