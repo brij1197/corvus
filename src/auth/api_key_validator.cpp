@@ -195,9 +195,13 @@ namespace corvus::auth
         try
         {
             cached = from_cache(rkey);
+            if (cache_observer_)
+                cache_observer_(cached ? db::CacheLookup::hit : db::CacheLookup::miss);
         }
         catch (const std::exception &e)
         {
+            if (cache_observer_)
+                cache_observer_(db::CacheLookup::error);
             if (!lookup_)
                 throw ApiKeyBackendError(
                     std::string("Redis unavailable, cannot validate API key: ") + e.what());
