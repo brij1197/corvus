@@ -112,6 +112,26 @@ Services and their ports:
 
 Grafana default login: `admin` / value of `GRAFANA_PASSWORD` in `.env` (default: `admin`).
 
+### Dashboards
+
+Grafana provisions three dashboards into the **Corvus** folder:
+
+| Dashboard | Shows |
+|---|---|
+| Corvus / API gateway | Request rate, latency percentiles, errors and 429s by endpoint, worker pool load |
+| Corvus / Resource manager | Resources by kind and status, operation throughput, outcomes and latency |
+| Corvus / Data layer | Postgres pool use and wait times, cache hit ratio by prefix, Redis memory |
+
+They live in `observability/grafana/provisioning/dashboards/` as JSON and are
+read-only in the UI. For small changes, edit the JSON. For bigger ones, use
+**Save as** in Grafana to make an editable copy, change it, export its JSON and
+paste that into the file, keeping the original `uid`, `title` and
+`"editable": false`. Then run `pytest tests/unit/python`: it checks that every
+query names a metric and labels the server really exports.
+
+Redis has no metrics endpoint of its own; the `redis-exporter` service
+publishes Redis memory, evictions and command rates for Prometheus.
+
 ---
 
 ## Running tests
@@ -120,6 +140,15 @@ Grafana default login: `admin` / value of `GRAFANA_PASSWORD` in `.env` (default:
 
 ```bash
 ctest --test-dir build --output-on-failure
+```
+
+### Python unit tests
+
+No running stack needed:
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/unit/python -v
 ```
 
 ### Python integration tests

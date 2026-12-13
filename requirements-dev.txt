@@ -8,3 +8,4 @@ cryptography>=42.0
 redis>=5.0
 psycopg2-binary>=2.9
 PyYAML>=6.0
+promql-parser>=0.12,<0.13

@@ -159,6 +159,8 @@ services:
       - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       - GF_LOG_LEVEL=warn
       - GF_PLUGINS_ENABLE_ALPHA=false
+      # Read by the TimescaleDB datasource (provisioning/datasources).
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-corvus_dev}
     volumes:
       - grafana_data:/var/lib/grafana
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -168,6 +170,7 @@ services:
       - prometheus
     networks:
       - observability
+      - datastore # the TimescaleDB datasource queries Postgres directly
     restart: on-failure
     deploy:
       resources:
@@ -176,6 +179,27 @@ services:
           cpus: "0.5"
         reservations:
           memory: 64m
+
+  # Redis metrics (memory, evictions, clients) for the data layer dashboard.
+  # Redis has no /metrics endpoint of its own.
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - datastore
+      - observability
+    restart: on-failure
+    deploy:
+      resources:
+        limits:
+          memory: 32m
+          cpus: "0.1"
+        reservations:
+          memory: 16m
 
   #  Loki - filesystem storage, minimal config
   loki:
