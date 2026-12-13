@@ -49,8 +49,22 @@ def vcpkg_pin_failures():
     return failures
 
 
+def trigger_path_failures():
+    """Every directory the CI jobs test must be in both path filters, or a PR
+    touching only that directory skips CI and merges untested."""
+    triggers = yaml.safe_load(Path(WORKFLOW).read_text())
+    triggers = triggers.get("on", triggers.get(True))  # PyYAML reads `on:` as True
+    failures = []
+    for event in ("push", "pull_request"):
+        paths = triggers[event]["paths"]
+        for needed in ("observability/**", "docker-compose.yml", "tests/**"):
+            if needed not in paths:
+                failures.append(f"CI's {event} paths must include {needed!r}.")
+    return failures
+
+
 def main():
-    failures = vcpkg_pin_failures()
+    failures = vcpkg_pin_failures() + trigger_path_failures()
 
     start = find("integration-test", "Start stack")
     if start is None:

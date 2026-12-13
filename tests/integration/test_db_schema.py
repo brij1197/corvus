@@ -19,7 +19,7 @@ def test_schema_migrations_table_exists(pg_cursor):
 def test_all_migrations_applied(pg_cursor):
     pg_cursor.execute("SELECT version FROM schema_migrations ORDER BY version")
     versions = [row[0] for row in pg_cursor.fetchall()]
-    for v in (1, 2, 3):
+    for v in (1, 2, 3, 4):
         assert v in versions, f"migration {v:04d} not applied"
 
 

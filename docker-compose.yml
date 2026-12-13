@@ -135,7 +135,7 @@ services:
       - "--web.enable-lifecycle"
       - "--log.level=warn"
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090" # Prometheus has no auth: loopback only
     networks:
       - observability
       - backend
@@ -159,15 +159,22 @@ services:
       - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       - GF_LOG_LEVEL=warn
       - GF_PLUGINS_ENABLE_ALPHA=false
+      # Read by the TimescaleDB datasource (provisioning/datasources). This is
+      # the read-only grafana_reader role, never the database owner.
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-grafana_reader_dev}
     volumes:
       - grafana_data:/var/lib/grafana
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000" # no auth beyond admin/admin locally: loopback only
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_started
+      grafana-db-user:
+        condition: service_completed_successfully
     networks:
       - observability
+      - datastore # the TimescaleDB datasource queries Postgres directly
     restart: on-failure
     deploy:
       resources:
@@ -177,6 +184,50 @@ services:
         reservations:
           memory: 64m
 
+  # One-shot: gives Grafana's read-only grafana_reader role a login and
+  # password (db/roles/grafana_reader.sql). Its table grants come from
+  # migration 0004. Runs on every `up` and exits.
+  grafana-db-user:
+    image: timescale/timescaledb:2.17.2-pg16
+    entrypoint: ["sh", "-c"]
+    command:
+      - psql -v ON_ERROR_STOP=1 -v password="$$GRAFANA_DB_PASSWORD" -f /roles/grafana_reader.sql
+    environment:
+      - PGHOST=postgres
+      - PGUSER=corvus
+      - PGDATABASE=corvus
+      - PGPASSWORD=${POSTGRES_PASSWORD:-corvus_dev}
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-grafana_reader_dev}
+    volumes:
+      - ./db/roles:/roles:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - datastore
+    restart: "no"
+
+  # Redis metrics (memory, evictions, clients) for the data layer dashboard.
+  # Redis has no /metrics endpoint of its own.
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - datastore
+      - observability
+    restart: on-failure
+    deploy:
+      resources:
+        limits:
+          memory: 32m
+          cpus: "0.1"
+        reservations:
+          memory: 16m
+
   #  Loki - filesystem storage, minimal config
   loki:
     image: grafana/loki:latest
@@ -185,7 +236,7 @@ services:
       - loki_data:/loki
     command: -config.file=/etc/loki/loki-config.yml
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     networks:
       - observability
     restart: on-failure
@@ -205,9 +256,9 @@ services:
       - SPAN_STORAGE_TYPE=memory
       - MEMORY_MAX_TRACES=1000
     ports:
-      - "16686:16686" # Jaeger UI
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
+      - "127.0.0.1:16686:16686" # Jaeger UI
+      - "127.0.0.1:4317:4317" # OTLP gRPC
+      - "127.0.0.1:4318:4318" # OTLP HTTP
     networks:
       - observability
       - backend

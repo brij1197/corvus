@@ -112,6 +112,41 @@ Services and their ports:
 
 Grafana default login: `admin` / value of `GRAFANA_PASSWORD` in `.env` (default: `admin`).
 
+### Dashboards
+
+Grafana provisions three dashboards into the **Corvus** folder:
+
+| Dashboard | Shows |
+|---|---|
+| Corvus / API gateway | Request rate, latency percentiles, errors and 429s by endpoint, worker pool load |
+| Corvus / Resource manager | Resources by kind and status, operation throughput, outcomes and latency |
+| Corvus / Data layer | Postgres pool use and wait times, cache hit ratio by prefix, Redis memory |
+
+They live in `observability/grafana/provisioning/dashboards/` as JSON and are
+read-only in the UI. For small changes, edit the JSON. For bigger ones, use
+**Save as** in Grafana to make an editable copy, change it, export its JSON and
+paste that into the file, keeping the original `uid`, `title` and
+`"editable": false`. Then run `pytest tests/unit/python`: it checks that every
+query names a metric and labels the server really exports.
+
+Redis has no metrics endpoint of its own; the `redis-exporter` service
+publishes Redis memory, evictions and command rates for Prometheus.
+
+### Grafana's database access
+
+Grafana's TimescaleDB datasource logs in as `grafana_reader`, a read-only role
+that can only `SELECT` from `audit_log`. Grafana runs any SQL a user types in
+Explore, so it never gets the database owner's login.
+
+- Migration `0004_grafana_reader_role.sql` creates the role and its grants.
+- The one-shot `grafana-db-user` service gives it a login on every
+  `docker compose up`, with the password from `GRAFANA_DB_PASSWORD`
+  (default `grafana_reader_dev`). Changing the password needs no volume wipe.
+
+Grafana, Prometheus, Loki and Jaeger have no real authentication locally, so
+they listen on `127.0.0.1` only. They aren't reachable from other machines on
+your network.
+
 ---
 
 ## Running tests
@@ -120,6 +155,15 @@ Grafana default login: `admin` / value of `GRAFANA_PASSWORD` in `.env` (default:
 
 ```bash
 ctest --test-dir build --output-on-failure
+```
+
+### Python unit tests
+
+No running stack needed:
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/unit/python -v
 ```
 
 ### Python integration tests
