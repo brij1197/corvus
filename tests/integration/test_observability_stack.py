@@ -14,8 +14,10 @@ import time
 from pathlib import Path
 
 import httpx
+import psycopg2
 import pytest
-from conftest import unavailable
+from conftest import DB_HOST, DB_NAME, DB_PORT, unavailable
+from psycopg2 import errors
 
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARDS = sorted(
@@ -25,6 +27,7 @@ DASHBOARDS = sorted(
 PROMETHEUS_URL = os.environ.get("CORVUS_PROMETHEUS_URL", "http://localhost:9090")
 GRAFANA_URL = os.environ.get("CORVUS_GRAFANA_URL", "http://localhost:3000")
 GRAFANA_AUTH = ("admin", os.environ.get("GRAFANA_PASSWORD", "admin"))
+GRAFANA_DB_PASSWORD = os.environ.get("GRAFANA_DB_PASSWORD", "grafana_reader_dev")
 
 # Prometheus scrapes every 15 s; allow a few rounds after the stack starts.
 SCRAPE_TIMEOUT = 60.0
@@ -145,3 +148,49 @@ class TestGrafana:
         resp = grafana.get(f"/api/datasources/uid/{uid}/health")
         assert resp.status_code == 200, resp.text
         assert resp.json()["status"] == "OK", resp.text
+
+
+@pytest.fixture
+def reader():
+    """A connection as grafana_reader, the role Grafana's TimescaleDB datasource uses."""
+    try:
+        conn = psycopg2.connect(
+            host=DB_HOST,
+            port=DB_PORT,
+            dbname=DB_NAME,
+            user="grafana_reader",
+            password=GRAFANA_DB_PASSWORD,
+            connect_timeout=5,
+        )
+    except psycopg2.OperationalError as exc:
+        unavailable("Postgres as grafana_reader", str(exc))
+    conn.autocommit = True
+    yield conn.cursor()
+    conn.close()
+
+
+class TestGrafanaReader:
+    """Grafana runs any SQL a user types in Explore, so its login must only
+    be able to read the audit log."""
+
+    def test_is_not_a_superuser(self, reader):
+        reader.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+        assert reader.fetchone() == (False,)
+
+    def test_can_read_the_audit_log(self, reader):
+        reader.execute("SELECT count(*) FROM audit_log")
+        assert reader.fetchone()[0] >= 0
+
+    @pytest.mark.parametrize("table", ["api_keys", "resources", "schema_migrations"])
+    def test_cannot_read_other_tables(self, reader, table):
+        with pytest.raises(errors.InsufficientPrivilege):
+            reader.execute(f"SELECT 1 FROM {table} LIMIT 1")
+
+    def test_cannot_write_even_outside_read_only_mode(self, reader):
+        reader.execute("SET default_transaction_read_only = off")
+        with pytest.raises(errors.InsufficientPrivilege):
+            reader.execute("DELETE FROM audit_log")
+
+    def test_cannot_run_shell_commands(self, reader):
+        with pytest.raises(errors.InsufficientPrivilege):
+            reader.execute("COPY (SELECT 1) TO PROGRAM 'id'")

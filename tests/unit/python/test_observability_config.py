@@ -256,24 +256,61 @@ def test_grafana_can_reach_each_datasource(name):
     ), f"grafana shares no network with {host}"
 
 
-def test_timescaledb_datasource_matches_postgres_service():
-    ds = next(
+def timescaledb_datasource() -> dict:
+    return next(
         d
         for d in load(GRAFANA / "datasources/datasources.yaml")["datasources"]
         if d["name"] == "TimescaleDB"
     )
+
+
+def env_names(service: str) -> set[str]:
+    env = compose()["services"][service].get("environment", [])
+    if isinstance(env, dict):
+        return set(env)
+    return {e.split("=", 1)[0] for e in env}
+
+
+def test_timescaledb_datasource_matches_postgres_service():
+    ds = timescaledb_datasource()
     env = compose()["services"]["postgres"]["environment"]
     assert ds["jsonData"]["database"] == env["POSTGRES_DB"]
-    assert ds["user"] == env["POSTGRES_USER"]
-    secret = ds["secureJsonData"]["password"]
-    variable = re.fullmatch(r"\$\{?(\w+)\}?", secret)
+
+
+def test_grafana_reads_postgres_as_the_read_only_role():
+    """Grafana runs any SQL a user types in Explore, so it must never log in
+    as the database owner (a superuser in the compose stack)."""
+    ds = timescaledb_datasource()
+    owner = compose()["services"]["postgres"]["environment"]["POSTGRES_USER"]
+    assert ds["user"] == "grafana_reader" != owner
+
+    migration = (ROOT / "db/migrations/0004_grafana_reader_role.sql").read_text()
+    assert "GRANT SELECT ON audit_log TO grafana_reader" in migration
+    assert "default_transaction_read_only = on" in migration
+
+    variable = re.fullmatch(r"\$\{?(\w+)\}?", ds["secureJsonData"]["password"])
     assert variable, "keep the password out of the file; read it from the environment"
-    grafana_env = {
-        e.split("=", 1)[0] for e in compose()["services"]["grafana"]["environment"]
-    }
-    assert (
-        variable.group(1) in grafana_env
-    ), f"grafana's environment doesn't set {variable.group(1)}"
+    name = variable.group(1)
+    assert name in env_names("grafana"), f"grafana's environment doesn't set {name}"
+    assert name in env_names(
+        "grafana-db-user"
+    ), "grafana-db-user must set the same password"
+    assert "POSTGRES_PASSWORD" not in env_names(
+        "grafana"
+    ), "grafana must not be given the database owner's password"
+
+
+def test_grafana_waits_for_its_database_login():
+    depends = compose()["services"]["grafana"]["depends_on"]
+    assert depends["grafana-db-user"]["condition"] == "service_completed_successfully"
+
+
+@pytest.mark.parametrize("service", ["grafana", "prometheus", "loki", "jaeger"])
+def test_unauthenticated_uis_listen_on_loopback_only(service):
+    for port in compose()["services"][service].get("ports", []):
+        assert str(port).startswith(
+            "127.0.0.1:"
+        ), f"{service} publishes {port} on every interface; bind it to 127.0.0.1"
 
 
 def test_prometheus_can_reach_every_scrape_target():

@@ -27,15 +27,20 @@ datasources:
   # The audit_log hypertable lives in the main database (ADR-0003), so this
   # is the same Postgres the API uses: compose service "postgres", database
   # "corvus". Grafana reaches it over the datastore network.
+  # It logs in as grafana_reader, which can only SELECT from audit_log
+  # (migration 0004). Never the database owner: Grafana runs any SQL a user
+  # types in Explore.
   - name: TimescaleDB
     uid: timescaledb
     type: postgres
     url: postgres:5432
-    user: corvus
+    user: grafana_reader
     secureJsonData:
-      password: ${POSTGRES_PASSWORD}
+      password: ${GRAFANA_DB_PASSWORD}
     jsonData:
       database: corvus
       sslmode: disable
       timescaledb: true
+      maxOpenConns: 2 # Postgres allows 20 connections in total; the API's pool needs most
+      maxIdleConns: 1
     editable: false

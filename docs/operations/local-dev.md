@@ -132,6 +132,21 @@ query names a metric and labels the server really exports.
 Redis has no metrics endpoint of its own; the `redis-exporter` service
 publishes Redis memory, evictions and command rates for Prometheus.
 
+### Grafana's database access
+
+Grafana's TimescaleDB datasource logs in as `grafana_reader`, a read-only role
+that can only `SELECT` from `audit_log`. Grafana runs any SQL a user types in
+Explore, so it never gets the database owner's login.
+
+- Migration `0004_grafana_reader_role.sql` creates the role and its grants.
+- The one-shot `grafana-db-user` service gives it a login on every
+  `docker compose up`, with the password from `GRAFANA_DB_PASSWORD`
+  (default `grafana_reader_dev`). Changing the password needs no volume wipe.
+
+Grafana, Prometheus, Loki and Jaeger have no real authentication locally, so
+they listen on `127.0.0.1` only. They aren't reachable from other machines on
+your network.
+
 ---
 
 ## Running tests
