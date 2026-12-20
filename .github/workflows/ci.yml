@@ -184,6 +184,19 @@ jobs:
           if [ -d tests/unit/python ]; then pytest tests/unit/python -v
           else echo "No Python unit tests yet - skipping"; fi
 
+      # promtool ships in the Prometheus image. "check config" also validates
+      # the rule files it loads; "test rules" runs each alert against
+      # synthetic series (tests/prometheus/corvus_rules_test.yml).
+      - name: Prometheus config and alert rule tests
+        env:
+          PROMTOOL_IMAGE: prom/prometheus:v3.16.0
+        run: |
+          promtool() {
+            docker run --rm -v "$PWD:/repo:ro" -w /repo --entrypoint promtool "$PROMTOOL_IMAGE" "$@"
+          }
+          promtool check config observability/prometheus/prometheus.yml
+          promtool test rules tests/prometheus/corvus_rules_test.yml
+
   integration-test:
     permissions:
       contents: read

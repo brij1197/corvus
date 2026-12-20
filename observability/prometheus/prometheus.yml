@@ -2,6 +2,11 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# Alerting rules; see docs/operations/alerts.md. Firing alerts show at
+# http://localhost:9090/alerts and in Grafana (nothing sends notifications yet).
+rule_files:
+  - rules/*.yml
+
 scrape_configs:
   - job_name: "corvus-core"
     static_configs:

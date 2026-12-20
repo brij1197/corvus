@@ -1,6 +1,8 @@
 """
 Static checks on the observability config: Grafana dashboards and
-datasources, the Prometheus scrape config and the compose wiring behind them.
+datasources, Prometheus scrape config and alert rules, and the compose wiring
+behind them. promtool runs the alert rules themselves in CI
+(tests/prometheus/corvus_rules_test.yml).
 
 No running stack needed. tests/integration/test_observability_stack.py runs
 the same dashboards against a live Prometheus and Grafana.
@@ -52,6 +54,17 @@ REDIS_EXPORTER_METRICS = {
 
 # Prometheus adds these to every scraped series.
 TARGET_LABELS = {"job", "instance"}
+
+# Series Prometheus generates itself, with the labels queries may use.
+# ALERTS carries each alert's own labels too (severity, component, ...).
+BUILTIN_SERIES = {
+    "up": set(),
+    "ALERTS": {"alertname", "alertstate", "severity", "component", "prefix"},
+}
+
+RULES = ROOT / "observability/prometheus/rules/corvus.yml"
+RULE_TESTS = ROOT / "tests/prometheus/corvus_rules_test.yml"
+ALERTS_DOC = ROOT / "docs/operations/alerts.md"
 
 
 def code_metrics() -> dict[str, str]:
@@ -208,19 +221,93 @@ class TestDashboard:
                 pytest.fail(f"{path.stem} / {title}: {exc}\n  {expr}")
 
     def test_queries_name_real_metrics_and_labels(self, path):
-        types = code_metrics()
         for title, expr in queries(json.loads(path.read_text())):
-            for name, labels in selectors(promql_parser.parse(as_promql(expr))):
-                where = f"{path.stem} / {title}: {name}"
-                if name in ("up", "time") or name in REDIS_EXPORTER_METRICS:
-                    continue
-                assert not name.startswith(
-                    "redis_"
-                ), f"{where} is not a known redis_exporter metric"
-                base = base_name(name, types)
-                assert base is not None, f"{where} is not registered in src/"
-                unknown = labels - CORVUS_LABELS[base] - TARGET_LABELS
-                assert not unknown, f"{where} has no label(s) {sorted(unknown)}"
+            check_names(f"{path.stem} / {title}", expr)
+
+
+def check_names(where: str, expr: str):
+    """Every series a query reads exists, with every label it filters or groups by."""
+    types = code_metrics()
+    for name, labels in selectors(promql_parser.parse(as_promql(expr))):
+        at = f"{where}: {name}"
+        if name in BUILTIN_SERIES:
+            unknown = labels - BUILTIN_SERIES[name] - TARGET_LABELS
+            assert not unknown, f"{at} has no label(s) {sorted(unknown)}"
+            continue
+        if name in REDIS_EXPORTER_METRICS:
+            continue
+        assert not name.startswith(
+            "redis_"
+        ), f"{at} is not a known redis_exporter metric"
+        base = base_name(name, types)
+        assert base is not None, f"{at} is not registered in src/"
+        unknown = labels - CORVUS_LABELS[base] - TARGET_LABELS
+        assert not unknown, f"{at} has no label(s) {sorted(unknown)}"
+
+
+# ── Alert rules ────────────────────────────────────────────────────────────
+
+
+def alert_rules() -> list[dict]:
+    return [rule for group in load(RULES)["groups"] for rule in group["rules"]]
+
+
+def test_prometheus_loads_the_rules_file():
+    config = load(ROOT / "observability/prometheus/prometheus.yml")
+    rules_dir = ROOT / "observability/prometheus"
+    loaded = {p for pattern in config["rule_files"] for p in rules_dir.glob(pattern)}
+    assert RULES in loaded
+    mounts = compose()["services"]["prometheus"]["volumes"]
+    assert "./observability/prometheus/rules:/etc/prometheus/rules:ro" in mounts
+
+
+def test_alert_names_are_unique():
+    names = [r["alert"] for r in alert_rules()]
+    assert len(names) == len(set(names))
+
+
+@pytest.mark.parametrize("rule", alert_rules(), ids=lambda r: r["alert"])
+class TestAlertRule:
+    def test_query_parses_and_names_real_metrics(self, rule):
+        try:
+            promql_parser.parse(rule["expr"])
+        except ValueError as exc:
+            pytest.fail(f"{rule['alert']}: {exc}")
+        check_names(rule["alert"], rule["expr"])
+
+    def test_has_severity_component_and_text(self, rule):
+        assert rule["labels"]["severity"] in {"critical", "warning"}
+        assert rule["labels"]["component"]
+        assert rule["annotations"]["summary"] and rule["annotations"]["description"]
+
+    def test_annotations_are_static(self, rule):
+        """Values change every evaluation; static text keeps the promtool
+        tests exact and the dashboards show the numbers."""
+        for text in rule["annotations"].values():
+            assert "$value" not in text, rule["alert"]
+
+    def test_runbook_section_exists(self, rule):
+        url = rule["annotations"]["runbook_url"]
+        assert url.endswith(f"docs/operations/alerts.md#{rule['alert'].lower()}")
+        headings = re.findall(r"^## (\w+)$", ALERTS_DOC.read_text(), re.MULTILINE)
+        assert (
+            rule["alert"] in headings
+        ), f"docs/operations/alerts.md has no '## {rule['alert']}'"
+
+    def test_promtool_tests_make_it_fire(self, rule):
+        """Each alert has at least one promtool case expecting it to fire."""
+        cases = [
+            case
+            for group in load(RULE_TESTS)["tests"]
+            for case in group.get("alert_rule_test", [])
+            if case["alertname"] == rule["alert"]
+        ]
+        assert any(
+            case["exp_alerts"] for case in cases
+        ), f"no case in {RULE_TESTS.name} expects {rule['alert']} to fire"
+        assert any(
+            not case["exp_alerts"] for case in cases
+        ), f"no case in {RULE_TESTS.name} checks {rule['alert']} stays quiet"
 
 
 # ── Datasources and wiring ─────────────────────────────────────────────────
