@@ -72,7 +72,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "Overview",
+      "title": "Alerts",
       "collapsed": false,
       "id": 1,
       "gridPos": {
@@ -80,6 +80,147 @@
         "w": 24,
         "x": 0,
         "y": 0
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "Firing alerts",
+      "description": "Alerts from observability/prometheus/rules/corvus.yml that are firing now. See docs/operations/alerts.md.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "__auto",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "type": "table",
+      "title": "Firing and pending alerts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Pending alerts have met their condition but not yet for long enough to fire.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "ALERTS",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true
+            },
+            "indexByName": {
+              "alertname": 0,
+              "alertstate": 1,
+              "severity": 2,
+              "component": 3
+            },
+            "renameByName": {
+              "alertname": "alert",
+              "alertstate": "state"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "state",
+            "desc": false
+          }
+        ]
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 5,
+        "w": 20,
+        "x": 4,
+        "y": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "id": 4,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
       },
       "panels": []
     },
@@ -138,12 +279,12 @@
         "textMode": "auto",
         "orientation": "auto"
       },
-      "id": 2,
+      "id": 5,
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 1
+        "y": 7
       }
     },
     {
@@ -198,12 +339,12 @@
         "textMode": "auto",
         "orientation": "auto"
       },
-      "id": 3,
+      "id": 6,
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 1
+        "y": 7
       }
     },
     {
@@ -266,12 +407,12 @@
         "textMode": "auto",
         "orientation": "auto"
       },
-      "id": 4,
+      "id": 7,
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 1
+        "y": 7
       }
     },
     {
@@ -334,12 +475,12 @@
         "textMode": "auto",
         "orientation": "auto"
       },
-      "id": 5,
+      "id": 8,
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 1
+        "y": 7
       }
     },
     {
@@ -398,12 +539,12 @@
         "textMode": "auto",
         "orientation": "auto"
       },
-      "id": 6,
+      "id": 9,
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 1
+        "y": 7
       }
     },
     {
@@ -457,24 +598,24 @@
         "textMode": "name",
         "orientation": "auto"
       },
-      "id": 7,
+      "id": 10,
       "gridPos": {
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 1
+        "y": 7
       }
     },
     {
       "type": "row",
       "title": "Traffic",
       "collapsed": false,
-      "id": 8,
+      "id": 11,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 5
+        "y": 11
       },
       "panels": []
     },
@@ -534,12 +675,12 @@
           "sort": "desc"
         }
       },
-      "id": 9,
+      "id": 12,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 6
+        "y": 12
       }
     },
     {
@@ -629,24 +770,24 @@
           "sort": "desc"
         }
       },
-      "id": 10,
+      "id": 13,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 6
+        "y": 12
       }
     },
     {
       "type": "row",
       "title": "Latency",
       "collapsed": false,
-      "id": 11,
+      "id": 14,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 14
+        "y": 20
       },
       "panels": []
     },
@@ -724,12 +865,12 @@
           "sort": "desc"
         }
       },
-      "id": 12,
+      "id": 15,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 15
+        "y": 21
       }
     },
     {
@@ -788,24 +929,24 @@
           "sort": "desc"
         }
       },
-      "id": 13,
+      "id": 16,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 15
+        "y": 21
       }
     },
     {
       "type": "row",
       "title": "Errors and rate limiting",
       "collapsed": false,
-      "id": 14,
+      "id": 17,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 29
       },
       "panels": []
     },
@@ -865,12 +1006,12 @@
           "sort": "desc"
         }
       },
-      "id": 15,
+      "id": 18,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 24
+        "y": 30
       }
     },
     {
@@ -929,12 +1070,12 @@
           "sort": "desc"
         }
       },
-      "id": 16,
+      "id": 19,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 24
+        "y": 30
       }
     },
     {
@@ -993,24 +1134,24 @@
           "sort": "desc"
         }
       },
-      "id": 17,
+      "id": 20,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 24
+        "y": 30
       }
     },
     {
       "type": "row",
       "title": "Worker pool (blocking work off the I/O threads)",
       "collapsed": false,
-      "id": 18,
+      "id": 21,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 32
+        "y": 38
       },
       "panels": []
     },
@@ -1105,12 +1246,12 @@
           "sort": "desc"
         }
       },
-      "id": 19,
+      "id": 22,
       "gridPos": {
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 33
+        "y": 39
       }
     },
     {
@@ -1204,12 +1345,12 @@
           "sort": "desc"
         }
       },
-      "id": 20,
+      "id": 23,
       "gridPos": {
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 33
+        "y": 39
       }
     },
     {
@@ -1268,12 +1409,12 @@
           "sort": "desc"
         }
       },
-      "id": 21,
+      "id": 24,
       "gridPos": {
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 33
+        "y": 39
       }
     }
   ]

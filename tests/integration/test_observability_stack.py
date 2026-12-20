@@ -121,6 +121,19 @@ class TestPrometheus:
     def test_core_series_are_scraped(self, prometheus, query):
         assert wait_for(lambda: instant(prometheus, query)), f"no series for {query}"
 
+    def test_alert_rules_are_loaded_and_healthy(self, prometheus):
+        """Every rule in observability/prometheus/rules evaluates without error."""
+        def rules():
+            groups = prometheus.get("/api/v1/rules").json()["data"]["groups"]
+            return {r["name"]: r for g in groups for r in g["rules"]}
+
+        loaded = wait_for(lambda: rules(), timeout=30)
+        assert {"CorvusDown", "HighErrorRate", "DBConnectionPoolNearFull"} <= set(loaded)
+        unhealthy = {n: r.get("lastError") for n, r in loaded.items() if r["health"] != "ok"}
+        assert wait_for(
+            lambda: not {n for n, r in rules().items() if r["health"] != "ok"}
+        ), unhealthy
+
     @pytest.mark.parametrize("path", DASHBOARDS, ids=lambda p: p.stem)
     def test_every_dashboard_query_runs(self, prometheus, path):
         for title, expr in panel_queries(json.loads(path.read_text())):

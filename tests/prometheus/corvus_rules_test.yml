@@ -1,0 +1,335 @@
+# Each group feeds synthetic series, one sample a minute, and checks which
+# alerts are firing at given times. An empty exp_alerts means none may fire.
+
+rule_files:
+- ../../observability/prometheus/rules/corvus.yml
+evaluation_interval: 1m
+tests:
+- name: corvus-core stops answering scrapes
+  interval: 1m
+  input_series:
+  - series: up{job="corvus-core",instance="corvus-core:8080"}
+    values: 1 1 0x20
+  - series: up{job="redis",instance="redis-exporter:9121"}
+    values: 1x22
+  alert_rule_test:
+  - eval_time: 1m
+    alertname: CorvusDown
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: CorvusDown
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        component: gateway
+        job: corvus-core
+        instance: corvus-core:8080
+      exp_annotations:
+        summary: corvus-core is down
+        description: Prometheus has not been able to scrape corvus-core for 2 minutes.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#corvusdown
+  - eval_time: 10m
+    alertname: ScrapeTargetDown
+    exp_alerts: []
+- name: 9% of requests fail
+  interval: 1m
+  input_series:
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200"}
+    values: 0+600x30
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="500"}
+    values: 0+60x30
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: HighErrorRate
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: HighErrorRate
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        component: gateway
+      exp_annotations:
+        summary: More than 5% of requests are failing with 5xx
+        description: Over 5% of API requests have returned a server error for 5 minutes.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#higherrorrate
+- name: healthy traffic
+  interval: 1m
+  input_series:
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200"}
+    values: 0+600x30
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="404"}
+    values: 0+60x30
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: HighErrorRate
+    exp_alerts: []
+- name: half of a trickle of requests fail
+  interval: 1m
+  input_series:
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200"}
+    values: 0+1x30
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="500"}
+    values: 0+1x30
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: HighErrorRate
+    exp_alerts: []
+- name: requests take over a second
+  interval: 1m
+  input_series:
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="0.5"}
+    values: '0x30'
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="1"}
+    values: '0x30'
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="2.5"}
+    values: 0+600x30
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="+Inf"}
+    values: 0+600x30
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200"}
+    values: 0+600x30
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: HighLatency
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: HighLatency
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        component: gateway
+      exp_annotations:
+        summary: p95 request latency is above 1 second
+        description: The slowest 5% of API requests have taken over a second for 10 minutes.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#highlatency
+- name: requests are fast
+  interval: 1m
+  input_series:
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="0.5"}
+    values: 0+600x30
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="1"}
+    values: 0+600x30
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="2.5"}
+    values: 0+600x30
+  - series: http_request_duration_seconds_bucket{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200",le="+Inf"}
+    values: 0+600x30
+  - series: http_requests_total{job="corvus-core",instance="corvus-core:8080",endpoint="/v1/resources",method="GET",status="200"}
+    values: 0+600x30
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: HighLatency
+    exp_alerts: []
+- name: worker pool sheds a burst
+  interval: 1m
+  input_series:
+  - series: corvus_executor_rejected_total{job="corvus-core",instance="corvus-core:8080"}
+    values: 0 0 0 5x20
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: RequestsShed
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: RequestsShed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        component: gateway
+      exp_annotations:
+        summary: The worker pool is turning requests away with 503
+        description: The blocking-work queue was full and requests were rejected in the last 5 minutes.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#requestsshed
+  - eval_time: 12m
+    alertname: RequestsShed
+    exp_alerts: []
+- name: pool fully in use
+  interval: 1m
+  input_series:
+  - series: corvus_db_pool_connections{job="corvus-core",instance="corvus-core:8080",state="in_use"}
+    values: 10x20
+  - series: corvus_db_pool_connections{job="corvus-core",instance="corvus-core:8080",state="idle"}
+    values: '0x20'
+  - series: corvus_db_pool_max_connections{job="corvus-core",instance="corvus-core:8080"}
+    values: 10x20
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: DBConnectionPoolNearFull
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: DBConnectionPoolNearFull
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        component: database
+      exp_annotations:
+        summary: The Postgres connection pool is over 90% in use
+        description: Almost every pooled connection has been handed out for 5 minutes; new requests will start to wait.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#dbconnectionpoolnearfull
+- name: pool mostly idle
+  interval: 1m
+  input_series:
+  - series: corvus_db_pool_connections{job="corvus-core",instance="corvus-core:8080",state="in_use"}
+    values: 3x20
+  - series: corvus_db_pool_connections{job="corvus-core",instance="corvus-core:8080",state="idle"}
+    values: 7x20
+  - series: corvus_db_pool_max_connections{job="corvus-core",instance="corvus-core:8080"}
+    values: 10x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: DBConnectionPoolNearFull
+    exp_alerts: []
+- name: requests time out waiting for a connection
+  interval: 1m
+  input_series:
+  - series: corvus_db_pool_acquire_duration_seconds_count{job="corvus-core",instance="corvus-core:8080",outcome="timeout"}
+    values: 0 0 2x20
+  - series: corvus_db_pool_acquire_duration_seconds_count{job="corvus-core",instance="corvus-core:8080",outcome="ok"}
+    values: 0+100x22
+  alert_rule_test:
+  - eval_time: 1m
+    alertname: DBConnectionPoolTimeouts
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: DBConnectionPoolTimeouts
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        component: database
+      exp_annotations:
+        summary: Requests are timing out waiting for a database connection
+        description: The pool ran dry and requests got 503 in the last 5 minutes.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#dbconnectionpooltimeouts
+  - eval_time: 12m
+    alertname: DBConnectionPoolTimeouts
+    exp_alerts: []
+- name: cache hit rates
+  interval: 1m
+  input_series:
+  - series: cache_hits_total{job="corvus-core",instance="corvus-core:8080",prefix="resource"}
+    values: 0+30x40
+  - series: cache_misses_total{job="corvus-core",instance="corvus-core:8080",prefix="resource"}
+    values: 0+90x40
+  - series: cache_misses_total{job="corvus-core",instance="corvus-core:8080",prefix="apikeys"}
+    values: 0+120x40
+  - series: cache_hits_total{job="corvus-core",instance="corvus-core:8080",prefix="healthy"}
+    values: 0+300x40
+  - series: cache_misses_total{job="corvus-core",instance="corvus-core:8080",prefix="healthy"}
+    values: 0+30x40
+  - series: cache_misses_total{job="corvus-core",instance="corvus-core:8080",prefix="quiet"}
+    values: 0+1x40
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: LowCacheHitRate
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: LowCacheHitRate
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        component: cache
+        prefix: apikeys
+      exp_annotations:
+        summary: Cache hit rate for apikeys is below 50%
+        description: Fewer than half of apikeys lookups have been answered from Redis for 15 minutes.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#lowcachehitrate
+    - exp_labels:
+        severity: warning
+        component: cache
+        prefix: resource
+      exp_annotations:
+        summary: Cache hit rate for resource is below 50%
+        description: Fewer than half of resource lookups have been answered from Redis for 15 minutes.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#lowcachehitrate
+- name: resource count poller stops
+  interval: 1m
+  input_series:
+  - series: corvus_managed_resources_refreshed_timestamp_seconds{job="corvus-core",instance="corvus-core:8080"}
+    values: 0+60x4 240x20
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: ResourceCountsStale
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: ResourceCountsStale
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        component: resources
+      exp_annotations:
+        summary: Resource counts have not refreshed for over 2 minutes
+        description: The background poller refreshes corvus_managed_resources every 15 seconds; it is failing.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#resourcecountsstale
+- name: redis goes down
+  interval: 1m
+  input_series:
+  - series: redis_up{job="redis",instance="redis-exporter:9121"}
+    values: 1 1 0x20
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: RedisDown
+    exp_alerts: []
+  - eval_time: 6m
+    alertname: RedisDown
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        component: cache
+        job: redis
+        instance: redis-exporter:9121
+      exp_annotations:
+        summary: Redis is unreachable
+        description: redis_exporter cannot reach Redis. Caching is off, so every read goes to Postgres.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#redisdown
+- name: redis evictions
+  interval: 1m
+  input_series:
+  - series: redis_evicted_keys_total{job="redis",instance="redis-exporter:9121"}
+    values: 0+120x30
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: RedisEvictingKeys
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: RedisEvictingKeys
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        component: cache
+      exp_annotations:
+        summary: Redis is evicting keys to stay under maxmemory
+        description: Redis has been evicting over one key per second for 10 minutes; the cache is too small for the working
+          set.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#redisevictingkeys
+- name: redis evicts a little
+  interval: 1m
+  input_series:
+  - series: redis_evicted_keys_total{job="redis",instance="redis-exporter:9121"}
+    values: 0+10x30
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: RedisEvictingKeys
+    exp_alerts: []
+- name: redis-exporter stops answering scrapes
+  interval: 1m
+  input_series:
+  - series: up{job="corvus-core",instance="corvus-core:8080"}
+    values: 1x20
+  - series: up{job="redis",instance="redis-exporter:9121"}
+    values: 1 0x20
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: ScrapeTargetDown
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: ScrapeTargetDown
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        component: monitoring
+        job: redis
+        instance: redis-exporter:9121
+      exp_annotations:
+        summary: Prometheus cannot scrape redis
+        description: redis-exporter:9121 has not answered a scrape for 5 minutes, so its metrics and alerts are blind.
+        runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#scrapetargetdown
+  - eval_time: 8m
+    alertname: CorvusDown
+    exp_alerts: []

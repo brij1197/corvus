@@ -132,6 +132,10 @@ query names a metric and labels the server really exports.
 Redis has no metrics endpoint of its own; the `redis-exporter` service
 publishes Redis memory, evictions and command rates for Prometheus.
 
+Alert rules live in `observability/prometheus/rules/`. Firing alerts show at
+<http://localhost:9090/alerts> and in the **Alerts** row of the API gateway
+dashboard; [alerts.md](alerts.md) says what each one means and what to check.
+
 ### Grafana's database access
 
 Grafana's TimescaleDB datasource logs in as `grafana_reader`, a read-only role

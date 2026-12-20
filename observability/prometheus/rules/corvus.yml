@@ -1,0 +1,161 @@
+# Corvus alerting rules. Loaded by observability/prometheus/prometheus.yml.
+#
+# Annotations are deliberately static (no {{ $value }}): the dashboards show
+# the numbers, and static text keeps tests/prometheus/corvus_rules_test.yml
+# exact. Each alert links to its section in docs/operations/alerts.md.
+#
+# Traffic floors ("and ... > 0.1") stop ratio alerts firing on a handful of
+# requests, where one failure is already 50%.
+
+groups:
+  - name: corvus-gateway
+    rules:
+      - alert: CorvusDown
+        expr: up{job="corvus-core"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: gateway
+        annotations:
+          summary: corvus-core is down
+          description: Prometheus has not been able to scrape corvus-core for 2 minutes.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#corvusdown
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(http_requests_total[5m])) > 0.05
+          and
+          sum(rate(http_requests_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+          component: gateway
+        annotations:
+          summary: More than 5% of requests are failing with 5xx
+          description: Over 5% of API requests have returned a server error for 5 minutes.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#higherrorrate
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+          and
+          sum(rate(http_requests_total[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          component: gateway
+        annotations:
+          summary: p95 request latency is above 1 second
+          description: The slowest 5% of API requests have taken over a second for 10 minutes.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#highlatency
+
+      - alert: RequestsShed
+        expr: sum(increase(corvus_executor_rejected_total[5m])) > 0
+        labels:
+          severity: warning
+          component: gateway
+        annotations:
+          summary: The worker pool is turning requests away with 503
+          description: The blocking-work queue was full and requests were rejected in the last 5 minutes.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#requestsshed
+
+  - name: corvus-data
+    rules:
+      - alert: DBConnectionPoolNearFull
+        expr: |
+          sum(corvus_db_pool_connections{state="in_use"})
+            / sum(corvus_db_pool_max_connections) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: The Postgres connection pool is over 90% in use
+          description: Almost every pooled connection has been handed out for 5 minutes; new requests will start to wait.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#dbconnectionpoolnearfull
+
+      - alert: DBConnectionPoolTimeouts
+        expr: sum(increase(corvus_db_pool_acquire_duration_seconds_count{outcome="timeout"}[5m])) > 0
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: Requests are timing out waiting for a database connection
+          description: The pool ran dry and requests got 503 in the last 5 minutes.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#dbconnectionpooltimeouts
+
+      - alert: LowCacheHitRate
+        # A prefix with misses but no hits has no cache_hits_total series at
+        # all, so hits fall back to 0 instead of leaving the ratio empty.
+        expr: |
+          (
+            sum by (prefix) (rate(cache_hits_total[15m]))
+              or sum by (prefix) (rate(cache_misses_total[15m])) * 0
+          )
+          /
+          (
+            (
+              sum by (prefix) (rate(cache_hits_total[15m]))
+                or sum by (prefix) (rate(cache_misses_total[15m])) * 0
+            )
+            + sum by (prefix) (rate(cache_misses_total[15m]))
+          ) < 0.5
+          and
+          sum by (prefix) (rate(cache_misses_total[15m])) > 0.1
+        for: 15m
+        labels:
+          severity: warning
+          component: cache
+        annotations:
+          summary: "Cache hit rate for {{ $labels.prefix }} is below 50%"
+          description: "Fewer than half of {{ $labels.prefix }} lookups have been answered from Redis for 15 minutes."
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#lowcachehitrate
+
+      - alert: ResourceCountsStale
+        expr: time() - max(corvus_managed_resources_refreshed_timestamp_seconds) > 120
+        for: 2m
+        labels:
+          severity: warning
+          component: resources
+        annotations:
+          summary: Resource counts have not refreshed for over 2 minutes
+          description: The background poller refreshes corvus_managed_resources every 15 seconds; it is failing.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#resourcecountsstale
+
+  - name: corvus-dependencies
+    rules:
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: cache
+        annotations:
+          summary: Redis is unreachable
+          description: redis_exporter cannot reach Redis. Caching is off, so every read goes to Postgres.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#redisdown
+
+      - alert: RedisEvictingKeys
+        # Redis runs with allkeys-lru, so sitting at maxmemory is normal for a
+        # cache. Sustained evictions are the signal that it is too small.
+        expr: sum(rate(redis_evicted_keys_total[10m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+          component: cache
+        annotations:
+          summary: Redis is evicting keys to stay under maxmemory
+          description: Redis has been evicting over one key per second for 10 minutes; the cache is too small for the working set.
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#redisevictingkeys
+
+      - alert: ScrapeTargetDown
+        expr: up{job!="corvus-core"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }}"
+          description: "{{ $labels.instance }} has not answered a scrape for 5 minutes, so its metrics and alerts are blind."
+          runbook_url: https://github.com/brij1197/corvus/blob/main/docs/operations/alerts.md#scrapetargetdown
