@@ -539,3 +539,24 @@ TEST_F(ApiKeyValidatorTest, ReportsWhetherKeysCameFromTheCache)
                                                           corvus::db::CacheLookup::hit}));
     redis_del(cache_key_for(raw));
 }
+
+TEST_F(ApiKeyValidatorTest, KeyIsNotCachedWhenItsExpiryCannotBeSet)
+{
+    FakeKeyStore db;
+    const auto raw = unique_raw("no-expire");
+    db.add(raw, {"client-pg", "read", std::nullopt});
+    corvus::auth::ApiKeyValidator v(local_config(), db.lookup());
+
+    auto *r = run("ACL SETUSER default -expire");
+    const bool denied = r && r->type == REDIS_REPLY_STATUS;
+    if (r)
+        freeReplyObject(r);
+    if (!denied)
+        GTEST_SKIP() << "Redis ACLs unavailable (needs Redis 6+)";
+    EXPECT_EQ(v.validate(raw).client_id, "client-pg");
+    if (auto *restored = run("ACL SETUSER default +expire"))
+        freeReplyObject(restored);
+
+    EXPECT_EQ(redis_ttl(cache_key_for(raw)), -2) << "-2: no entry; -1: an entry that never expires";
+    redis_del(cache_key_for(raw));
+}

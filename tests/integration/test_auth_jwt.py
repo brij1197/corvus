@@ -1,8 +1,8 @@
+import uuid
+
 import pytest
 import httpx
-from conftest import make_jwt, make_expired_jwt
-
-JWT_ONLY_CLIENT = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a"
+from conftest import make_jwt, make_expired_jwt, redis_key
 
 
 class TestJwtMissingHeader:
@@ -94,8 +94,8 @@ class TestJwtValidToken:
         assert resp.status_code == 401
         assert "client_id" in resp.json()["error"]["message"]
 
-    def test_client_bound_token_passes_auth(self, api):
-        token = make_jwt(client_id=JWT_ONLY_CLIENT, scope="read")
+    def test_client_bound_token_passes_auth(self, api, tenant):
+        token = make_jwt(client_id=tenant.client_id, scope="read")
         resp = api.get("/v1/anything", headers={"Authorization": f"Bearer {token}"})
         # Auth passes; the route itself doesn't exist.
         assert resp.status_code == 404
@@ -124,16 +124,38 @@ class TestJwtValidToken:
         assert resp.status_code == 200
         assert resp.json()["data"]["client_id"] == tenant.client_id
 
-    def test_token_without_write_scope_cannot_write(self, api):
-        token = make_jwt(client_id=JWT_ONLY_CLIENT, scope="read")
+    def test_token_for_unknown_client_returns_401(self, api):
+        token = make_jwt(client_id=str(uuid.uuid4()), scope="read write")
+        resp = api.get("/v1/resources", headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 401
+
+    def test_disabling_a_client_rejects_its_credentials(
+        self, api, tenant, pg_cursor, redis
+    ):
+        assert api.get("/v1/resources", headers=tenant.jwt_headers).status_code == 200
+        pg_cursor.execute(
+            "UPDATE clients SET is_active = false WHERE id = %s", (tenant.client_id,)
+        )
+        redis.delete(redis_key(tenant.api_key))
+
+        assert api.get("/v1/resources", headers=tenant.jwt_headers).status_code == 401
+        assert api.get("/v1/resources", headers=tenant.key_headers).status_code == 401
+
+    def test_path_case_does_not_bypass_auth(self, api, tenant):
+        assert api.get("/V1/resources").status_code == 401
+        resp = api.get("/V1/resources", headers=tenant.jwt_headers)
+        assert resp.status_code == 200
+
+    def test_token_without_write_scope_cannot_write(self, api, tenant):
+        token = make_jwt(client_id=tenant.client_id, scope="read")
         resp = api.post(
             "/v1/anything", headers={"Authorization": f"Bearer {token}"}, json={}
         )
         assert resp.status_code == 403
         assert resp.json()["error"]["code"] == "FORBIDDEN"
 
-    def test_token_with_no_scope_cannot_read(self, api):
-        token = make_jwt(client_id=JWT_ONLY_CLIENT)
+    def test_token_with_no_scope_cannot_read(self, api, tenant):
+        token = make_jwt(client_id=tenant.client_id)
         resp = api.get("/v1/anything", headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 403
 

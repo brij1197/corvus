@@ -172,10 +172,11 @@ namespace corvus::auth
         try
         {
             auto conn = acquire();
-            conn->hmset(rkey, {{"client_id", record.client_id},
-                               {"scopes", record.scopes},
-                               {kSourceField, kSourcePostgres}});
-            conn->expire(rkey, static_cast<int>(cache_ttl_for(record).count()));
+            conn->replace_hash(rkey,
+                               {{"client_id", record.client_id},
+                                {"scopes", record.scopes},
+                                {kSourceField, kSourcePostgres}},
+                               static_cast<int>(cache_ttl_for(record).count()));
             release(std::move(conn));
         }
         catch (const std::exception &)

@@ -28,14 +28,16 @@ namespace corvus::auth
 
     void register_auth_middleware(std::shared_ptr<JwtValidator> jwt_validator,
                                   std::shared_ptr<ApiKeyValidator> api_key_validator,
+                                  ClientCheck client_is_active,
                                   std::shared_ptr<gateway::BlockingExecutor> executor)
     {
         drogon::app().registerPreHandlingAdvice(
-            [jwt_validator, api_key_validator, executor](const drogon::HttpRequestPtr &req,
-                                                         drogon::AdviceCallback &&cb,
-                                                         drogon::AdviceChainCallback &&next)
+            [jwt_validator, api_key_validator, client_is_active = std::move(client_is_active), executor](
+                const drogon::HttpRequestPtr &req,
+                drogon::AdviceCallback &&cb,
+                drogon::AdviceChainCallback &&next)
             {
-                if (req->getPath().rfind("/v1/", 0) != 0)
+                if (!requires_auth(req->getPath()))
                 {
                     next();
                     return;
@@ -43,7 +45,7 @@ namespace corvus::auth
 
                 auto reject = cb;
 
-                auto check = [jwt_validator, api_key_validator, req,
+                auto check = [jwt_validator, api_key_validator, client_is_active, req,
                               cb = std::move(cb), next = std::move(next)]()
                 {
                     const auto request_id = corvus::api::get_request_id(req);
@@ -59,7 +61,8 @@ namespace corvus::auth
                         [&](const std::string &token)
                         { return jwt_validator->validate(token); },
                         [&](const std::string &key)
-                        { return api_key_validator->validate(key); });
+                        { return api_key_validator->validate(key); },
+                        client_is_active);
 
                     if (const auto *error = std::get_if<AuthError>(&result))
                     {

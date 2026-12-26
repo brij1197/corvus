@@ -49,8 +49,22 @@ Postgres `api_keys` is the source of truth. Redis caches validated keys:
   and never past the key's own expiry.
 - Revoking a key (`is_active = false`) or letting it expire takes effect within
   that TTL, with no Redis cleanup needed.
+- The key and its expiry are cached in one atomic step. If the expiry can't be
+  set, the key isn't cached.
+- Key and client lookups time out after 2 s and return 503, so a locked table
+  can't hold every worker thread.
 - Cache entries carry a `src=pg` marker; entries without it (seeded by hand or
   left over) are ignored, so Redis can't authenticate a key Postgres doesn't know.
 - If Redis fails, keys are checked against Postgres directly. Only a Postgres
   failure returns 503.
 - Redis connections are pooled (up to 8 idle) instead of opened per request.
+
+## Addendum: disabled clients (2026-12-26)
+
+A client with `clients.is_active = false` can't authenticate:
+
+- API keys: the key lookup also requires an active client, so disabling one
+  takes effect within the 60 s cache TTL.
+- JWTs sent without an API key: the client is looked up in Postgres on every
+  request, so disabling one takes effect at once. A token for a client that
+  doesn't exist is rejected too. If Postgres is down, the response is 503.

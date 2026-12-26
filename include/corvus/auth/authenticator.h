@@ -3,6 +3,7 @@
 #include "corvus/auth/jwt_validator.h"
 #include <functional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -44,14 +45,27 @@ namespace corvus::auth
     using JwtCheck = std::function<Claims(const std::string &token)>;
     using KeyCheck = std::function<ApiKeyInfo(const std::string &raw_key)>;
 
+    // The client store couldn't be consulted.
+    struct ClientBackendError : std::runtime_error
+    {
+        using std::runtime_error::runtime_error;
+    };
+
+    // True if the client exists and is active. Throws ClientBackendError.
+    using ClientCheck = std::function<bool(const std::string &client_id)>;
+
     std::set<std::string> parse_scopes(std::string_view raw);
 
     bool is_uuid(std::string_view value);
 
     std::string required_scope(std::string_view method);
 
+    // Ignores case because Drogon does when it matches routes.
+    bool requires_auth(std::string_view path);
+
     AuthResult authenticate(const Credentials &creds,
                             const JwtCheck &check_jwt,
-                            const KeyCheck &check_key);
+                            const KeyCheck &check_key,
+                            const ClientCheck &client_is_active);
 
 } // namespace corvus::auth

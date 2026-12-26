@@ -86,8 +86,6 @@ namespace corvus::db
 
         long long exists(const std::string &key);
 
-        void expire(const std::string &key, int seconds);
-
         void hset(const std::string &key, const std::string &field,
                   const std::string &value);
 
@@ -96,8 +94,11 @@ namespace corvus::db
         std::unordered_map<std::string, std::string>
         hgetall(const std::string &key);
 
-        void hmset(const std::string &key,
-                   const std::unordered_map<std::string, std::string> &fields);
+        // Replaces the whole hash and sets its TTL in one step, so a failure
+        // can't leave it behind without an expiry.
+        void replace_hash(const std::string &key,
+                          const std::unordered_map<std::string, std::string> &fields,
+                          int ttl_seconds);
 
         long long hdel(const std::string &key, const std::string &field);
 

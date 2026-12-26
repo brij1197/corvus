@@ -34,10 +34,13 @@ namespace
         throw JwtValidationError("bad token");
     };
 
-    AuthResult run(std::string method, std::string authorization, std::string api_key)
+    const ClientCheck all_active = [](const std::string &) { return true; };
+
+    AuthResult run(std::string method, std::string authorization, std::string api_key,
+                   const ClientCheck &client_is_active = all_active)
     {
         return authenticate({std::move(method), std::move(authorization), std::move(api_key)},
-                            tokens, keys);
+                            tokens, keys, client_is_active);
     }
 
     Principal ok(const AuthResult &r)
@@ -80,6 +83,31 @@ TEST(AuthenticatorTest, NoCredentialsIs401)
 TEST(AuthenticatorTest, JwtWithoutClientIdIs401)
 {
     EXPECT_EQ(failure(run("GET", "Bearer tok-unbound", "")), AuthFailure::unauthorized);
+}
+
+TEST(AuthenticatorTest, JwtForDisabledClientIs401)
+{
+    std::string asked;
+    const auto r = run("GET", "Bearer tok-a-rw", "", [&](const std::string &id)
+                       { asked = id; return false; });
+    EXPECT_EQ(failure(r), AuthFailure::unauthorized);
+    EXPECT_EQ(asked, kClientA);
+}
+
+TEST(AuthenticatorTest, ClientStoreOutageIs503)
+{
+    const auto r = run("GET", "Bearer tok-a-rw", "", [](const std::string &) -> bool
+                       { throw ClientBackendError("db down"); });
+    EXPECT_EQ(failure(r), AuthFailure::unavailable);
+}
+
+TEST(RequiresAuthTest, MatchesV1InAnyCase)
+{
+    EXPECT_TRUE(requires_auth("/v1/resources"));
+    EXPECT_TRUE(requires_auth("/V1/resources"));
+    EXPECT_FALSE(requires_auth("/health"));
+    EXPECT_FALSE(requires_auth("/v1"));
+    EXPECT_FALSE(requires_auth("/v10/resources"));
 }
 
 TEST(AuthenticatorTest, InvalidJwtIs401)
@@ -172,7 +200,7 @@ TEST(AuthenticatorTest, JwtWithNonUuidClientIdIs401)
 {
     const JwtCheck bad = [](const std::string &) -> Claims
     { return {"user", "iss", std::string("not-a-uuid"), "read write"}; };
-    const auto r = authenticate({"GET", "Bearer t", ""}, bad, keys);
+    const auto r = authenticate({"GET", "Bearer t", ""}, bad, keys, all_active);
     EXPECT_EQ(failure(r), AuthFailure::unauthorized);
 }
 
@@ -180,7 +208,7 @@ TEST(AuthenticatorTest, JwtClientIdIsNormalizedToLowercase)
 {
     const JwtCheck upper = [](const std::string &) -> Claims
     { return {"user", "iss", std::string("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"), "read"}; };
-    const auto p = ok(authenticate({"GET", "Bearer t", ""}, upper, keys));
+    const auto p = ok(authenticate({"GET", "Bearer t", ""}, upper, keys, all_active));
     EXPECT_EQ(p.client_id, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 }
 
@@ -190,7 +218,7 @@ TEST(AuthenticatorTest, KeyAndJwtMatchRegardlessOfUuidCase)
     { return {"user", "iss", std::string("AAAAAAAA-1111-4111-8111-111111111111"), "read write"}; };
     const KeyCheck key = [](const std::string &) -> ApiKeyInfo
     { return {"aaaaaaaa-1111-4111-8111-111111111111", "read"}; };
-    const auto p = ok(authenticate({"GET", "Bearer t", "k"}, upper, key));
+    const auto p = ok(authenticate({"GET", "Bearer t", "k"}, upper, key, all_active));
     EXPECT_EQ(p.client_id, "aaaaaaaa-1111-4111-8111-111111111111");
 }
 
