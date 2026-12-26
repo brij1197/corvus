@@ -70,8 +70,8 @@ Design decisions and their rationale are recorded as [Architecture Decision Reco
 | API gateway + auth       | ✅ Complete |
 | PostgreSQL + Redis layer | ✅ Complete |
 | Resource manager domain  | ✅ Complete |
-| Prometheus + Grafana     | In progress |
-| Event bus                | Planned     |
+| Prometheus + Grafana     | ✅ Complete |
+| Event bus                | In progress |
 | Policy engine            | Planned     |
 | TimescaleDB + audit log  | Planned     |
 | Loki + Jaeger tracing    | Planned     |
