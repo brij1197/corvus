@@ -60,6 +60,14 @@ protected:
         return hash;
     }
 
+    void disable_client()
+    {
+        auto conn = pool_->acquire();
+        pqxx::work txn(conn.get());
+        txn.exec_params("UPDATE clients SET is_active = false WHERE id = $1", client_id_);
+        txn.commit();
+    }
+
     std::shared_ptr<db::PgPool> pool_;
     std::string client_id_;
     auth::ApiKeyLookup lookup_;
@@ -82,6 +90,36 @@ TEST_F(PgApiKeyLookupTest, UnknownKeyIsNotFound)
 TEST_F(PgApiKeyLookupTest, InactiveKeyIsNotFound)
 {
     EXPECT_FALSE(lookup_(insert_key("read", false, "NULL")));
+}
+
+TEST_F(PgApiKeyLookupTest, KeyOfDisabledClientIsNotFound)
+{
+    const auto hash = insert_key("read", true, "NULL");
+    ASSERT_TRUE(lookup_(hash));
+    disable_client();
+    EXPECT_FALSE(lookup_(hash));
+}
+
+TEST_F(PgApiKeyLookupTest, ClientCheckAcceptsOnlyActiveClients)
+{
+    const auto is_active = auth::make_pg_client_check(pool_);
+    EXPECT_TRUE(is_active(client_id_));
+    EXPECT_FALSE(is_active("00000000-0000-4000-8000-000000000000"));
+    disable_client();
+    EXPECT_FALSE(is_active(client_id_));
+}
+
+TEST_F(PgApiKeyLookupTest, LockedClientsTableIsABackendErrorNotAHang)
+{
+    const auto hash = insert_key("read", true, "NULL");
+    pqxx::connection locker(db::connection_string_from_env());
+    pqxx::work lock(locker);
+    lock.exec("LOCK TABLE clients IN ACCESS EXCLUSIVE MODE");
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_THROW(lookup_(hash), auth::ApiKeyBackendError);
+    EXPECT_THROW(auth::make_pg_client_check(pool_)(client_id_), auth::ClientBackendError);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(6));
 }
 
 TEST_F(PgApiKeyLookupTest, ExpiredKeyIsNotFound)
@@ -119,4 +157,6 @@ TEST(PgApiKeyLookupOutageTest, DatabaseFailureIsABackendError)
     auto held = pool->acquire(); // exhaust the pool
     const auto lookup = auth::make_pg_api_key_lookup(pool);
     EXPECT_THROW(lookup(auth::ApiKeyValidator::hash_key("x")), auth::ApiKeyBackendError);
+    EXPECT_THROW(auth::make_pg_client_check(pool)("00000000-0000-4000-8000-000000000000"),
+                 auth::ClientBackendError);
 }

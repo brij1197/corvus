@@ -222,19 +222,6 @@ namespace corvus::db
         return reply.integer();
     }
 
-    void RedisConnection::expire(const std::string &key, int seconds)
-    {
-        check_connection();
-        auto *r = static_cast<redisReply *>(
-            redisCommand(ctx_, "EXPIRE %s %d", key.c_str(), seconds));
-        RedisReply reply(r);
-
-        if (!reply || reply.is_error())
-            throw RedisCommandError(
-                "EXPIRE failed: " +
-                (reply ? std::string(reply->str) : "null reply"));
-    }
-
     void RedisConnection::hset(const std::string &key,
                                const std::string &field,
                                const std::string &value)
@@ -293,40 +280,50 @@ namespace corvus::db
         return result;
     }
 
-    void RedisConnection::hmset(
+    namespace
+    {
+        // Redis doesn't roll back a script that fails halfway, hence the DEL.
+        constexpr const char *kReplaceHash = R"lua(
+redis.call('DEL', KEYS[1])
+redis.call('HSET', KEYS[1], unpack(ARGV, 2))
+local expired = redis.pcall('EXPIRE', KEYS[1], ARGV[1])
+if type(expired) == 'table' and expired.err then
+  redis.call('DEL', KEYS[1])
+  return expired
+end
+return 1
+)lua";
+    } // namespace
+
+    void RedisConnection::replace_hash(
         const std::string &key,
-        const std::unordered_map<std::string, std::string> &fields)
+        const std::unordered_map<std::string, std::string> &fields,
+        int ttl_seconds)
     {
         if (fields.empty())
             return;
         check_connection();
 
-        std::vector<const char *> argv;
-        std::vector<std::size_t> argvlen;
-
-        argv.push_back("HMSET");
-        argvlen.push_back(5);
-        argv.push_back(key.c_str());
-        argvlen.push_back(key.size());
-
+        std::vector<std::string> args{"EVAL", kReplaceHash, "1", key, std::to_string(ttl_seconds)};
         for (const auto &[f, v] : fields)
         {
-            argv.push_back(f.c_str());
-            argvlen.push_back(f.size());
-            argv.push_back(v.c_str());
-            argvlen.push_back(v.size());
+            args.push_back(f);
+            args.push_back(v);
         }
 
-        auto *r = static_cast<redisReply *>(
-            redisCommandArgv(ctx_,
-                             static_cast<int>(argv.size()),
-                             argv.data(),
-                             argvlen.data()));
-        RedisReply reply(r);
+        std::vector<const char *> argv;
+        std::vector<std::size_t> argvlen;
+        for (const auto &arg : args)
+        {
+            argv.push_back(arg.data());
+            argvlen.push_back(arg.size());
+        }
 
+        RedisReply reply(static_cast<redisReply *>(
+            redisCommandArgv(ctx_, static_cast<int>(argv.size()), argv.data(), argvlen.data())));
         if (!reply || reply.is_error())
             throw RedisCommandError(
-                "HMSET failed: " +
+                "replacing hash failed: " +
                 (reply ? std::string(reply->str) : "null reply"));
     }
 

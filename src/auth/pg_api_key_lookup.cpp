@@ -3,6 +3,16 @@
 
 namespace corvus::auth
 {
+    namespace
+    {
+        // A lookup stuck behind a lock holds a worker thread. Failing it gives
+        // the caller a 503 instead of stalling every other request.
+        void limit_query_time(pqxx::transaction_base &txn)
+        {
+            txn.exec("SET LOCAL statement_timeout = '2s'");
+        }
+    } // namespace
+
     ApiKeyLookup make_pg_api_key_lookup(std::shared_ptr<db::PgPool> pool)
     {
         return [pool = std::move(pool)](const std::string &key_hash) -> std::optional<ApiKeyRecord>
@@ -11,13 +21,16 @@ namespace corvus::auth
             {
                 auto conn = pool->acquire();
                 pqxx::read_transaction txn(conn.get());
+                limit_query_time(txn);
                 const auto rows = txn.exec_params(
-                    "SELECT client_id::text, scopes, "
-                    "       extract(epoch FROM expires_at)::bigint "
-                    "FROM api_keys "
-                    "WHERE key_hash = $1 "
-                    "  AND is_active "
-                    "  AND (expires_at IS NULL OR expires_at > now())",
+                    "SELECT k.client_id::text, k.scopes, "
+                    "       extract(epoch FROM k.expires_at)::bigint "
+                    "FROM api_keys k "
+                    "JOIN clients c ON c.id = k.client_id "
+                    "WHERE k.key_hash = $1 "
+                    "  AND k.is_active "
+                    "  AND c.is_active "
+                    "  AND (k.expires_at IS NULL OR k.expires_at > now())",
                     key_hash);
 
                 if (rows.empty())
@@ -36,6 +49,26 @@ namespace corvus::auth
             {
                 throw ApiKeyBackendError(
                     std::string("API key store unavailable: ") + e.what());
+            }
+        };
+    }
+
+    ClientCheck make_pg_client_check(std::shared_ptr<db::PgPool> pool)
+    {
+        return [pool = std::move(pool)](const std::string &client_id)
+        {
+            try
+            {
+                auto conn = pool->acquire();
+                pqxx::read_transaction txn(conn.get());
+                limit_query_time(txn);
+                return !txn.exec_params("SELECT 1 FROM clients WHERE id = $1 AND is_active",
+                                        client_id)
+                            .empty();
+            }
+            catch (const std::exception &e)
+            {
+                throw ClientBackendError(std::string("client store unavailable: ") + e.what());
             }
         };
     }

@@ -297,7 +297,8 @@ int main(int argc, char *argv[])
     corvus::gateway::register_rate_limit_middleware(rate_limiter);
 
     // Register auth middleware (runs before route handlers)
-    corvus::auth::register_auth_middleware(jwt_validator, api_key_validator, executor);
+    corvus::auth::register_auth_middleware(jwt_validator, api_key_validator,
+                                           corvus::auth::make_pg_client_check(pg_pool), executor);
 
     LOG_INFO << "Corvus " << corvus::version::string() << " starting";
 

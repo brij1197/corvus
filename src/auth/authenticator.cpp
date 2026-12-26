@@ -9,6 +9,12 @@ namespace corvus::auth
     {
         AuthError unauthorized(std::string msg) { return {AuthFailure::unauthorized, std::move(msg)}; }
 
+        AuthError unavailable()
+        {
+            return {AuthFailure::unavailable,
+                    "Authentication is temporarily unavailable. Try again later."};
+        }
+
         constexpr std::string_view kBearer = "Bearer ";
     } // namespace
 
@@ -52,9 +58,19 @@ namespace corvus::auth
         return (method == "GET" || method == "HEAD" || method == "OPTIONS") ? "read" : "write";
     }
 
+    bool requires_auth(std::string_view path)
+    {
+        constexpr std::string_view kPrefix = "/v1/";
+        return path.size() >= kPrefix.size() &&
+               std::equal(kPrefix.begin(), kPrefix.end(), path.begin(),
+                          [](char expected, char actual)
+                          { return expected == std::tolower(static_cast<unsigned char>(actual)); });
+    }
+
     AuthResult authenticate(const Credentials &creds,
                             const JwtCheck &check_jwt,
-                            const KeyCheck &check_key)
+                            const KeyCheck &check_key,
+                            const ClientCheck &client_is_active)
     {
         const bool has_key = !creds.api_key.empty();
         const bool has_jwt = !creds.authorization.empty();
@@ -77,8 +93,7 @@ namespace corvus::auth
             }
             catch (const ApiKeyBackendError &)
             {
-                return AuthError{AuthFailure::unavailable,
-                                 "Authentication is temporarily unavailable. Try again later."};
+                return unavailable();
             }
             catch (const ApiKeyValidationError &)
             {
@@ -127,6 +142,16 @@ namespace corvus::auth
             }
             else
             {
+                // With an API key, the key lookup has already checked this.
+                try
+                {
+                    if (!client_is_active(*claims.client_id))
+                        return unauthorized("Token's client is unknown or disabled");
+                }
+                catch (const ClientBackendError &)
+                {
+                    return unavailable();
+                }
                 principal.client_id = *claims.client_id;
                 principal.scopes = token_scopes;
             }
