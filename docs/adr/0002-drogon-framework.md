@@ -40,8 +40,7 @@ Middleware is layered using three Drogon hooks, applied in this order:
 3. `registerPostHandlingAdvice` - fires after the handler sends a response;
    used to echo the `X-Request-ID` header.
 
-`setCustomErrorHandler` handles Drogon-generated error responses (404, 405,
-413) to ensure they conform to the standard Corvus JSON envelope.
+`setCustomErrorHandler` handles Drogon-generated error responses (404, 405, 413) to ensure they conform to the standard Corvus JSON envelope.
 
 ## Alternatives considered
 

@@ -27,3 +27,6 @@ dist/
 # Logs
 *.log
 docker-compose.override.yml
+
+# Claude
+.claude

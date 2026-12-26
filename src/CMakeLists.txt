@@ -116,8 +116,23 @@ target_compile_features(corvus-auth PUBLIC cxx_std_20)
 
 find_package(nlohmann_json CONFIG REQUIRED)
 
+add_library(corvus-eventbus STATIC
+  eventbus/event.cpp
+)
+
+target_include_directories(corvus-eventbus PUBLIC
+  ${CMAKE_SOURCE_DIR}/include
+)
+
+target_link_libraries(corvus-eventbus PUBLIC
+  nlohmann_json::nlohmann_json
+)
+
+target_compile_features(corvus-eventbus PUBLIC cxx_std_20)
+
 add_library(corvus-resources STATIC
   resources/resource.cpp
+  resources/resource_events.cpp
   resources/resource_repository.cpp
   resources/cursor.cpp
   resources/resource_service.cpp
@@ -132,6 +147,7 @@ target_include_directories(corvus-resources PUBLIC
 
 target_link_libraries(corvus-resources PUBLIC
   nlohmann_json::nlohmann_json
+  corvus-eventbus
   corvus-gateway
   corvus-db
   corvus-auth
