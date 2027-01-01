@@ -1,6 +1,7 @@
 #pragma once
 #include "corvus/db/pg_pool.h"
 #include "corvus/resources/resource.h"
+#include "corvus/resources/resource_events.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,11 +41,14 @@ namespace corvus::resources
     public:
         explicit ResourceRepository(std::shared_ptr<db::PgPool> pool);
 
-        Resource create(const std::string &client_id, const CreateResourceRequest &req);
+        // create, update and remove store the matching event in the same transaction.
+        Resource create(const std::string &client_id, const CreateResourceRequest &req,
+                        const ChangeContext &context);
         std::optional<Resource> find_by_id(const std::string &client_id, const std::string &id);
         ListResult list(const std::string &client_id, const ListFilter &filter);
-        std::optional<Resource> update(const std::string &client_id, const std::string &id, const UpdateResourceRequest &req);
-        bool remove(const std::string &client_id, const std::string &id);
+        std::optional<Resource> update(const std::string &client_id, const std::string &id,
+                                       const UpdateResourceRequest &req, const ChangeContext &context);
+        bool remove(const std::string &client_id, const std::string &id, const ChangeContext &context);
 
         std::vector<KindStatusCount> count_by_kind_status();
 

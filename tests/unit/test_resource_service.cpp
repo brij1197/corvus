@@ -11,6 +11,7 @@ using namespace corvus::db;
 
 namespace
 {
+    const ChangeContext kContext{"req-1", "apikey:test"};
 
     std::string random_suffix()
     {
@@ -76,6 +77,7 @@ protected:
         auto conn = pool_->acquire();
         pqxx::work txn(conn.get());
         txn.exec_params("DELETE FROM clients WHERE id = $1::uuid", client_id_);
+        txn.exec_params("DELETE FROM event_outbox WHERE client_id = $1::uuid", client_id_);
         txn.commit();
     }
 
@@ -103,7 +105,7 @@ protected:
 
 TEST_F(ResourceServiceTest, CreateReturnsResource)
 {
-    const auto created = service_->create(client_id_, make_request("web-01"));
+    const auto created = service_->create(client_id_, make_request("web-01"), kContext);
 
     EXPECT_FALSE(created.id.empty());
     EXPECT_EQ(created.client_id, client_id_);
@@ -112,14 +114,14 @@ TEST_F(ResourceServiceTest, CreateReturnsResource)
 
 TEST_F(ResourceServiceTest, CreateDuplicateThrowsAlreadyExists)
 {
-    service_->create(client_id_, make_request("dup-name"));
-    EXPECT_THROW(service_->create(client_id_, make_request("dup-name")),
+    service_->create(client_id_, make_request("dup-name"), kContext);
+    EXPECT_THROW(service_->create(client_id_, make_request("dup-name"), kContext),
                  ResourceAlreadyExists);
 }
 
 TEST_F(ResourceServiceTest, GetReturnsCreatedResource)
 {
-    const auto created = service_->create(client_id_, make_request("web-02"));
+    const auto created = service_->create(client_id_, make_request("web-02"), kContext);
     const auto fetched = service_->get(client_id_, created.id);
 
     EXPECT_EQ(fetched.id, created.id);
@@ -135,7 +137,7 @@ TEST_F(ResourceServiceTest, GetThrowsNotFoundForMissingId)
 
 TEST_F(ResourceServiceTest, GetThrowsNotFoundForForeignClient)
 {
-    const auto created = service_->create(client_id_, make_request("web-03"));
+    const auto created = service_->create(client_id_, make_request("web-03"), kContext);
     EXPECT_THROW(
         service_->get("00000000-0000-0000-0000-000000000000", created.id),
         ResourceNotFound);
@@ -143,7 +145,7 @@ TEST_F(ResourceServiceTest, GetThrowsNotFoundForForeignClient)
 
 TEST_F(ResourceServiceTest, GetPopulatesCache)
 {
-    const auto created = service_->create(client_id_, make_request("web-04"));
+    const auto created = service_->create(client_id_, make_request("web-04"), kContext);
 
     EXPECT_FALSE(cache_->exists(cache_key_for(created.id)));
     service_->get(client_id_, created.id);
@@ -154,7 +156,7 @@ TEST_F(ResourceServiceTest, GetPopulatesCache)
 
 TEST_F(ResourceServiceTest, GetServesFromCacheOnSecondCall)
 {
-    const auto created = service_->create(client_id_, make_request("web-05"));
+    const auto created = service_->create(client_id_, make_request("web-05"), kContext);
     const auto first = service_->get(client_id_, created.id);
     const auto second = service_->get(client_id_, created.id);
 
@@ -166,11 +168,11 @@ TEST_F(ResourceServiceTest, GetServesFromCacheOnSecondCall)
 
 TEST_F(ResourceServiceTest, UpdateAppliesChanges)
 {
-    const auto created = service_->create(client_id_, make_request("web-06"));
+    const auto created = service_->create(client_id_, make_request("web-06"), kContext);
 
     UpdateResourceRequest upd;
     upd.status = "decommissioned";
-    const auto updated = service_->update(client_id_, created.id, upd);
+    const auto updated = service_->update(client_id_, created.id, upd, kContext);
 
     EXPECT_EQ(updated.status, "decommissioned");
     EXPECT_EQ(updated.name, "web-06"); // unchanged
@@ -181,30 +183,30 @@ TEST_F(ResourceServiceTest, UpdateThrowsNotFoundForMissingId)
     UpdateResourceRequest upd;
     upd.status = "x";
     EXPECT_THROW(
-        service_->update(client_id_, "00000000-0000-0000-0000-000000000000", upd),
+        service_->update(client_id_, "00000000-0000-0000-0000-000000000000", upd, kContext),
         ResourceNotFound);
 }
 
 TEST_F(ResourceServiceTest, UpdateRenameConflictThrowsAlreadyExists)
 {
-    service_->create(client_id_, make_request("taken-name"));
-    const auto other = service_->create(client_id_, make_request("other-name"));
+    service_->create(client_id_, make_request("taken-name"), kContext);
+    const auto other = service_->create(client_id_, make_request("other-name"), kContext);
 
     UpdateResourceRequest upd;
     upd.name = "taken-name";
-    EXPECT_THROW(service_->update(client_id_, other.id, upd),
+    EXPECT_THROW(service_->update(client_id_, other.id, upd, kContext),
                  ResourceAlreadyExists);
 }
 
 TEST_F(ResourceServiceTest, UpdateInvalidatesCache)
 {
-    const auto created = service_->create(client_id_, make_request("web-07"));
+    const auto created = service_->create(client_id_, make_request("web-07"), kContext);
     service_->get(client_id_, created.id); // populate cache
     ASSERT_TRUE(cache_->exists(cache_key_for(created.id)));
 
     UpdateResourceRequest upd;
     upd.status = "active";
-    service_->update(client_id_, created.id, upd);
+    service_->update(client_id_, created.id, upd, kContext);
 
     EXPECT_FALSE(cache_->exists(cache_key_for(created.id)));
 
@@ -217,8 +219,8 @@ TEST_F(ResourceServiceTest, UpdateInvalidatesCache)
 
 TEST_F(ResourceServiceTest, RemoveDeletesResource)
 {
-    const auto created = service_->create(client_id_, make_request("web-08"));
-    service_->remove(client_id_, created.id);
+    const auto created = service_->create(client_id_, make_request("web-08"), kContext);
+    service_->remove(client_id_, created.id, kContext);
 
     EXPECT_THROW(service_->get(client_id_, created.id), ResourceNotFound);
 }
@@ -226,25 +228,25 @@ TEST_F(ResourceServiceTest, RemoveDeletesResource)
 TEST_F(ResourceServiceTest, RemoveThrowsNotFoundForMissingId)
 {
     EXPECT_THROW(
-        service_->remove(client_id_, "00000000-0000-0000-0000-000000000000"),
+        service_->remove(client_id_, "00000000-0000-0000-0000-000000000000", kContext),
         ResourceNotFound);
 }
 
 TEST_F(ResourceServiceTest, RemoveInvalidatesCache)
 {
-    const auto created = service_->create(client_id_, make_request("web-09"));
+    const auto created = service_->create(client_id_, make_request("web-09"), kContext);
     service_->get(client_id_, created.id); // populate cache
     ASSERT_TRUE(cache_->exists(cache_key_for(created.id)));
 
-    service_->remove(client_id_, created.id);
+    service_->remove(client_id_, created.id, kContext);
 
     EXPECT_FALSE(cache_->exists(cache_key_for(created.id)));
 }
 
 TEST_F(ResourceServiceTest, ListReturnsCreatedResources)
 {
-    service_->create(client_id_, make_request("list-a"));
-    service_->create(client_id_, make_request("list-b"));
+    service_->create(client_id_, make_request("list-a"), kContext);
+    service_->create(client_id_, make_request("list-b"), kContext);
 
     ListFilter filter;
     const auto result = service_->list(client_id_, filter);
@@ -270,14 +272,14 @@ TEST_F(ResourceServiceTest, ReportsEachOperationWithItsOutcome)
             seen.emplace_back(std::string(op), std::string(outcome));
         });
 
-    const auto created = service_->create(client_id_, make_request("observed"));
+    const auto created = service_->create(client_id_, make_request("observed"), kContext);
     service_->get(client_id_, created.id);
-    EXPECT_THROW(service_->create(client_id_, make_request("observed")), ResourceAlreadyExists);
+    EXPECT_THROW(service_->create(client_id_, make_request("observed"), kContext), ResourceAlreadyExists);
     EXPECT_THROW(service_->get(client_id_, "00000000-0000-4000-8000-000000000000"), ResourceNotFound);
     ListFilter bad;
     bad.cursor = "@@@@";
     EXPECT_THROW(service_->list(client_id_, bad), InvalidCursorError);
-    service_->remove(client_id_, created.id);
+    service_->remove(client_id_, created.id, kContext);
 
     const std::vector<std::pair<std::string, std::string>> expected{
         {"create", "ok"}, {"get", "ok"}, {"create", "conflict"},

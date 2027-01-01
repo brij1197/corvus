@@ -7,6 +7,8 @@ Requires:
   CORVUS_BASE_URL          - defaults to http://localhost:8080
   CORVUS_REDIS_HOST        - defaults to localhost
   CORVUS_REDIS_PORT        - defaults to 6379
+  CORVUS_EVENTS_REDIS_HOST - defaults to localhost
+  CORVUS_EVENTS_REDIS_PORT - defaults to 6381
   CORVUS_DB_HOST           - defaults to localhost
   CORVUS_DB_PORT           - defaults to 5433 (host-exposed Postgres)
   CORVUS_DB_NAME           - defaults to corvus
@@ -36,6 +38,8 @@ REQUIRE_DEPS = bool(os.environ.get("CORVUS_REQUIRE_DEPS"))
 BASE_URL = os.environ.get("CORVUS_BASE_URL", "http://localhost:8080")
 REDIS_HOST = os.environ.get("CORVUS_REDIS_HOST", "localhost")
 REDIS_PORT = int(os.environ.get("CORVUS_REDIS_PORT", "6380"))
+EVENTS_REDIS_HOST = os.environ.get("CORVUS_EVENTS_REDIS_HOST", "localhost")
+EVENTS_REDIS_PORT = int(os.environ.get("CORVUS_EVENTS_REDIS_PORT", "6381"))
 PRIVATE_KEY = os.environ.get("CORVUS_TEST_PRIVATE_KEY", "")
 
 DB_HOST = os.environ.get("CORVUS_DB_HOST", "localhost")
@@ -137,6 +141,19 @@ def redis() -> redis_client.Redis:
         r.ping()
     except Exception as e:
         unavailable("Redis", f"{REDIS_HOST}:{REDIS_PORT} - {e}")
+    return r
+
+
+@pytest.fixture(scope="session")
+def events_redis() -> redis_client.Redis:
+    """The Redis that holds event streams, not the cache."""
+    r = redis_client.Redis(
+        host=EVENTS_REDIS_HOST, port=EVENTS_REDIS_PORT, decode_responses=True
+    )
+    try:
+        r.ping()
+    except Exception as e:
+        unavailable("Events Redis", f"{EVENTS_REDIS_HOST}:{EVENTS_REDIS_PORT} - {e}")
     return r
 
 

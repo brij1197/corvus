@@ -106,6 +106,7 @@ content = 'services:\n  corvus-core:\n    environment:\n      CORVUS_JWT_PUBLIC_
 for line in key.split('\n'):
     content += '        ' + line + '\n'
 content += '  redis:\n    ports:\n      - \"6380:6379\"\n'
+content += '  redis-events:\n    ports:\n      - \"6381:6379\"\n'
 content += '  postgres:\n    ports:\n      - \"5433:5432\"\n'
 open('docker-compose.override.yml', 'w').write(content)
 "

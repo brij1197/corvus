@@ -8,4 +8,9 @@ namespace corvus::auth
         return attrs->get<std::string>(kClientIdKey);
     }
 
+    std::string get_actor(const drogon::HttpRequestPtr &req)
+    {
+        return req->getAttributes()->get<std::string>(kActorKey);
+    }
+
 } // namespace corvus:auth

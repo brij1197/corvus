@@ -23,11 +23,11 @@ clients ──────────┬──── api_keys
 
 Tracks applied migrations for the built-in migration runner.
 
-| Column       | Type        | Notes                    |
-|--------------|-------------|--------------------------|
-| version      | BIGINT PK   | Sequential migration ID  |
-| name         | TEXT        | Human-readable filename  |
-| applied_at   | TIMESTAMPTZ | Automatically set        |
+| Column     | Type        | Notes                   |
+| ---------- | ----------- | ----------------------- |
+| version    | BIGINT PK   | Sequential migration ID |
+| name       | TEXT        | Human-readable filename |
+| applied_at | TIMESTAMPTZ | Automatically set       |
 
 ---
 
@@ -36,14 +36,14 @@ Tracks applied migrations for the built-in migration runner.
 A client is any entity that authenticates with Corvus - a service, a user,
 or an external system. JWT subjects and API key owners are both clients.
 
-| Column      | Type        | Notes                         |
-|-------------|-------------|-------------------------------|
-| id          | UUID PK     | `gen_random_uuid()`           |
-| name        | TEXT UNIQUE | Human-readable identifier     |
-| description | TEXT        | Optional                      |
-| is_active   | BOOLEAN     | Soft delete / suspend         |
-| created_at  | TIMESTAMPTZ |                               |
-| updated_at  | TIMESTAMPTZ | Maintained by trigger         |
+| Column      | Type        | Notes                     |
+| ----------- | ----------- | ------------------------- |
+| id          | UUID PK     | `gen_random_uuid()`       |
+| name        | TEXT UNIQUE | Human-readable identifier |
+| description | TEXT        | Optional                  |
+| is_active   | BOOLEAN     | Soft delete / suspend     |
+| created_at  | TIMESTAMPTZ |                           |
+| updated_at  | TIMESTAMPTZ | Maintained by trigger     |
 
 ---
 
@@ -53,17 +53,17 @@ Stores SHA-256 hashes of API keys (raw keys are never persisted). Mirrors the
 Redis hash at `corvus:apikeys:<hash>` - Postgres is the durable source of
 truth, Redis is the fast lookup cache.
 
-| Column      | Type        | Notes                                     |
-|-------------|-------------|-------------------------------------------|
-| id          | UUID PK     |                                           |
-| client_id   | UUID FK     | → `clients.id` CASCADE DELETE             |
-| key_hash    | TEXT UNIQUE | SHA-256 hex of the raw key                |
-| scopes      | TEXT        | Space-separated scope list                |
-| description | TEXT        | Optional label                            |
-| expires_at  | TIMESTAMPTZ | NULL = never expires                      |
-| is_active   | BOOLEAN     | Soft revocation                           |
-| created_at  | TIMESTAMPTZ |                                           |
-| updated_at  | TIMESTAMPTZ | Maintained by trigger                     |
+| Column      | Type        | Notes                         |
+| ----------- | ----------- | ----------------------------- |
+| id          | UUID PK     |                               |
+| client_id   | UUID FK     | → `clients.id` CASCADE DELETE |
+| key_hash    | TEXT UNIQUE | SHA-256 hex of the raw key    |
+| scopes      | TEXT        | Space-separated scope list    |
+| description | TEXT        | Optional label                |
+| expires_at  | TIMESTAMPTZ | NULL = never expires          |
+| is_active   | BOOLEAN     | Soft revocation               |
+| created_at  | TIMESTAMPTZ |                               |
+| updated_at  | TIMESTAMPTZ | Maintained by trigger         |
 
 ---
 
@@ -72,16 +72,16 @@ truth, Redis is the fast lookup cache.
 A resource is any managed infrastructure object. The `kind` field is an
 extensible type tag - Epic 4 (Resource Manager) will define the initial set.
 
-| Column     | Type    | Notes                                              |
-|------------|---------|----------------------------------------------------|
-| id         | UUID PK |                                                    |
-| client_id  | UUID FK | → `clients.id` CASCADE DELETE                      |
-| kind       | TEXT    | e.g. `server`, `database`, `network`               |
-| name       | TEXT    | Unique per client                                  |
-| status     | TEXT    | `unknown` \| `provisioning` \| `active` \| `degraded` \| `deprovisioning` \| `deleted` |
-| metadata   | JSONB   | Arbitrary key-value attributes                     |
-| created_at | TIMESTAMPTZ |                                               |
-| updated_at | TIMESTAMPTZ | Maintained by trigger                         |
+| Column     | Type        | Notes                                                                                  |
+| ---------- | ----------- | -------------------------------------------------------------------------------------- |
+| id         | UUID PK     |                                                                                        |
+| client_id  | UUID FK     | → `clients.id` CASCADE DELETE                                                          |
+| kind       | TEXT        | e.g. `server`, `database`, `network`                                                   |
+| name       | TEXT        | Unique per client                                                                      |
+| status     | TEXT        | `unknown` \| `provisioning` \| `active` \| `degraded` \| `deprovisioning` \| `deleted` |
+| metadata   | JSONB       | Arbitrary key-value attributes                                                         |
+| created_at | TIMESTAMPTZ |                                                                                        |
+| updated_at | TIMESTAMPTZ | Maintained by trigger                                                                  |
 
 ---
 
@@ -90,15 +90,15 @@ extensible type tag - Epic 4 (Resource Manager) will define the initial set.
 Named rule sets that can be attached to clients or resources. Rule structure
 is intentionally flexible - Epic 7 (Policy Engine) defines the rule schema.
 
-| Column      | Type    | Notes                          |
-|-------------|---------|--------------------------------|
-| id          | UUID PK |                                |
-| name        | TEXT UNIQUE |                            |
-| description | TEXT    | Optional                       |
-| rules       | JSONB   | Array of rule objects          |
-| is_active   | BOOLEAN |                                |
-| created_at  | TIMESTAMPTZ |                            |
-| updated_at  | TIMESTAMPTZ | Maintained by trigger      |
+| Column      | Type        | Notes                 |
+| ----------- | ----------- | --------------------- |
+| id          | UUID PK     |                       |
+| name        | TEXT UNIQUE |                       |
+| description | TEXT        | Optional              |
+| rules       | JSONB       | Array of rule objects |
+| is_active   | BOOLEAN     |                       |
+| created_at  | TIMESTAMPTZ |                       |
+| updated_at  | TIMESTAMPTZ | Maintained by trigger |
 
 ---
 
@@ -106,12 +106,12 @@ is intentionally flexible - Epic 7 (Policy Engine) defines the rule schema.
 
 Many-to-many join between policies and their targets (clients or resources).
 
-| Column      | Type    | Notes                              |
-|-------------|---------|------------------------------------|
-| id          | UUID PK |                                    |
-| policy_id   | UUID FK | → `policies.id` CASCADE DELETE     |
-| target_type | TEXT    | `client` or `resource`             |
-| target_id   | UUID    | ID of the client or resource       |
+| Column      | Type        | Notes                          |
+| ----------- | ----------- | ------------------------------ |
+| id          | UUID PK     |                                |
+| policy_id   | UUID FK     | → `policies.id` CASCADE DELETE |
+| target_type | TEXT        | `client` or `resource`         |
+| target_id   | UUID        | ID of the client or resource   |
 | created_at  | TIMESTAMPTZ |                                |
 
 ---
@@ -122,21 +122,42 @@ Append-only record of all mutating API operations. Will be converted to a
 TimescaleDB hypertable (partitioned by `occurred_at`) in migration 0002
 once the TimescaleDB extension is enabled.
 
-| Column        | Type       | Notes                                   |
-|---------------|------------|-----------------------------------------|
-| id            | UUID       | Part of composite PK with occurred_at   |
-| occurred_at   | TIMESTAMPTZ | Part of composite PK; partition key    |
-| client_id     | UUID FK    | Nullable - set NULL on client delete    |
-| actor_subject | TEXT       | JWT `sub` or API key `client_id`        |
-| request_id    | TEXT       | Correlates with `X-Request-ID` header   |
-| method        | TEXT       | HTTP method                             |
-| path          | TEXT       | Request path                            |
-| status_code   | SMALLINT   | HTTP response code                      |
-| duration_ms   | INTEGER    | Response time in milliseconds           |
-| resource_kind | TEXT       | Affected resource kind (if any)         |
-| resource_id   | UUID       | Affected resource ID (if any)           |
-| error_code    | TEXT       | `ErrorCode` string on error responses   |
-| metadata      | JSONB      | Additional structured context           |
+| Column        | Type        | Notes                                 |
+| ------------- | ----------- | ------------------------------------- |
+| id            | UUID        | Part of composite PK with occurred_at |
+| occurred_at   | TIMESTAMPTZ | Part of composite PK; partition key   |
+| client_id     | UUID FK     | Nullable - set NULL on client delete  |
+| actor_subject | TEXT        | JWT `sub` or API key `client_id`      |
+| request_id    | TEXT        | Correlates with `X-Request-ID` header |
+| method        | TEXT        | HTTP method                           |
+| path          | TEXT        | Request path                          |
+| status_code   | SMALLINT    | HTTP response code                    |
+| duration_ms   | INTEGER     | Response time in milliseconds         |
+| resource_kind | TEXT        | Affected resource kind (if any)       |
+| resource_id   | UUID        | Affected resource ID (if any)         |
+| error_code    | TEXT        | `ErrorCode` string on error responses |
+| metadata      | JSONB       | Additional structured context         |
+
+---
+
+### `event_outbox`
+
+Events waiting to be published to Redis (ADR-0006). A row is written in the
+same transaction as the resource change it describes and deleted once published,
+so the table is normally empty.
+
+| Column         | Type        | Notes                                         |
+| -------------- | ----------- | --------------------------------------------- |
+| sequence       | BIGINT PK   | Identity; orders events about one resource    |
+| id             | UUID        | Event ID, used by consumers to deduplicate    |
+| stream         | TEXT        | Redis stream to publish to                    |
+| type           | TEXT        | e.g. `resource.created`                       |
+| version        | INTEGER     | Payload schema version                        |
+| occurred_at    | TIMESTAMPTZ | Start of the transaction that made the change |
+| client_id      | UUID        | No FK: the event outlives the client          |
+| correlation_id | TEXT        | Request ID                                    |
+| actor          | TEXT        | `apikey:<key id>` or `jwt:<subject>`          |
+| payload        | JSONB       | Always an object                              |
 
 ---
 

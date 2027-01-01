@@ -41,6 +41,12 @@ If the process dies after `XADD` but before `COMMIT`, those events are
 published again on the next pass. `SKIP LOCKED` lets several API replicas run
 the relay without publishing the same row at the same time.
 
+If Redis rejects only some of a batch, the relay deletes the rows it accepted and
+keeps the rest.
+
+Postgres must run with `synchronous_commit` on. With it off, a crash could undo a
+change whose event was already published.
+
 The relay polls every 250 ms while idle and loops immediately while a full
 batch keeps coming back. Postgres `LISTEN/NOTIFY` could remove the polling
 delay later without changing the contract.
@@ -78,6 +84,9 @@ Payloads for version 1:
 - `resource.created` and `resource.updated`: the resource as the API returns
   it. `resource.updated` adds `changed`, the list of fields the request set.
 - `resource.deleted`: `id`, `kind` and `name` of the deleted resource.
+
+`actor` is `jwt:<subject>` when the request carried a token that names a subject,
+otherwise `apikey:<key id>`. The raw key never leaves the auth layer.
 
 The envelope carries no HTTP details (method, path, status code). An event
 describes a change to a resource, whatever caused it.
@@ -209,8 +218,8 @@ alert, EventsDeadLettered, fires on any new dead-lettered event.
 ## Consequences
 
 - One new table (`event_outbox`), one new Redis service, one new process.
-- Postgres connections: API pool 10 (the relay borrows one), worker 3,
-  Grafana 2. That is 15 of the 20 allowed, so running a second API replica
+- Postgres connections: API pool 10, relay 1, worker 3, Grafana 2. That is 16
+  of the 20 allowed, so running a second API replica
   needs a higher `max_connections` first.
 - Every resource write does one more `INSERT` in its transaction.
 - If Redis is down, events queue in Postgres and the outbox alert fires.

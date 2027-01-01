@@ -72,7 +72,21 @@ namespace corvus::metrics
                                    .Name("corvus_managed_resources_refreshed_timestamp_seconds")
                                    .Help("Unix time corvus_managed_resources was last refreshed.")
                                    .Register(*registry_)
-                                   .Add({}))
+                                   .Add({})),
+          outbox_pending_(prometheus::BuildGauge()
+                              .Name("corvus_event_outbox_pending")
+                              .Help("Events waiting in the outbox to be published.")
+                              .Register(*registry_)
+                              .Add({})),
+          outbox_oldest_age_(prometheus::BuildGauge()
+                                 .Name("corvus_event_outbox_oldest_age_seconds")
+                                 .Help("Age of the oldest event in the outbox; 0 when it is empty.")
+                                 .Register(*registry_)
+                                 .Add({})),
+          events_published_(prometheus::BuildCounter()
+                                .Name("corvus_events_published_total")
+                                .Help("Events published to Redis, by stream.")
+                                .Register(*registry_))
     {
         prometheus::BuildGauge()
             .Name("corvus_build_info")
@@ -171,6 +185,18 @@ namespace corvus::metrics
                 resources_.Remove(gauge);
         resource_series_ = std::move(next);
         resources_refreshed_.Set(unix_time);
+    }
+
+    void Metrics::set_outbox_backlog(double pending, double oldest_age_seconds)
+    {
+        outbox_pending_.Set(pending);
+        outbox_oldest_age_.Set(oldest_age_seconds);
+    }
+
+    void Metrics::record_events_published(std::string_view stream, std::size_t events)
+    {
+        events_published_.Add({{"stream", std::string(stream)}})
+            .Increment(static_cast<double>(events));
     }
 
     void Metrics::add_sampled_gauge(std::string name, std::string help, Sampler sampler)

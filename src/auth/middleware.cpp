@@ -83,6 +83,7 @@ namespace corvus::auth
 
                     const auto &principal = std::get<Principal>(result);
                     req->getAttributes()->insert(kClientIdKey, principal.client_id);
+                    req->getAttributes()->insert(kActorKey, principal.actor);
                     next();
                 };
 

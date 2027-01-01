@@ -27,15 +27,17 @@ namespace corvus::resources
     public:
         ResourceService(std::shared_ptr<ResourceRepository> repository, std::shared_ptr<db::CacheAside> cache);
 
-        Resource create(const std::string &client_id, const CreateResourceRequest &req);
+        Resource create(const std::string &client_id, const CreateResourceRequest &req,
+                        const ChangeContext &context);
 
         Resource get(const std::string &client_id, const std::string &id);
 
         ListResult list(const std::string &client_id, const ListFilter &filter);
 
-        Resource update(const std::string &client_id, const std::string &id, const UpdateResourceRequest &req);
+        Resource update(const std::string &client_id, const std::string &id,
+                        const UpdateResourceRequest &req, const ChangeContext &context);
 
-        void remove(const std::string &client_id, const std::string &id);
+        void remove(const std::string &client_id, const std::string &id, const ChangeContext &context);
 
         using OperationObserver =
             std::function<void(std::string_view operation, std::string_view outcome, double seconds)>;

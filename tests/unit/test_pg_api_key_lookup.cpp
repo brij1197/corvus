@@ -82,6 +82,18 @@ TEST_F(PgApiKeyLookupTest, FindsActiveKey)
     EXPECT_FALSE(rec->expires_at);
 }
 
+TEST_F(PgApiKeyLookupTest, ReturnsTheKeysId)
+{
+    const auto hash = insert_key("read", true, "NULL");
+    std::string id;
+    {
+        auto conn = pool_->acquire();
+        pqxx::work txn(conn.get());
+        id = txn.exec_params("SELECT id FROM api_keys WHERE key_hash = $1", hash)[0][0].as<std::string>();
+    }
+    EXPECT_EQ(lookup_(hash)->key_id, id);
+}
+
 TEST_F(PgApiKeyLookupTest, UnknownKeyIsNotFound)
 {
     EXPECT_FALSE(lookup_(auth::ApiKeyValidator::hash_key("never-issued")));

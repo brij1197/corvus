@@ -1,4 +1,5 @@
 #include "corvus/api/request_id.h"
+#include <algorithm>
 #include <random>
 #include <sstream>
 #include <iomanip>
@@ -28,6 +29,12 @@ std::string generate_uuid()
     return oss.str();
 }
 
+bool is_valid_request_id(std::string_view id)
+{
+    return !id.empty() && id.size() <= 128 &&
+           std::all_of(id.begin(), id.end(), [](char c) { return c > ' ' && c <= '~'; });
+}
+
 std::string get_request_id(const drogon::HttpRequestPtr& req)
 {
     const auto& attrs = req->getAttributes();
@@ -36,7 +43,7 @@ std::string get_request_id(const drogon::HttpRequestPtr& req)
         return val;
     }
     const auto header = req->getHeader("X-Request-ID");
-    if (!header.empty()) {
+    if (is_valid_request_id(header)) {
         return std::string{header};
     }
     return generate_uuid();

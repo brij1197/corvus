@@ -84,13 +84,14 @@ namespace corvus::resources
         }
     }
 
-    Resource ResourceService::create(const std::string &client_id, const CreateResourceRequest &req)
+    Resource ResourceService::create(const std::string &client_id, const CreateResourceRequest &req,
+                                     const ChangeContext &context)
     {
         return observed("create", [&]() -> Resource
         {
             try
             {
-                return repository_->create(client_id, req);
+                return repository_->create(client_id, req, context);
             }
             catch (const pqxx::unique_violation &)
             {
@@ -129,14 +130,15 @@ namespace corvus::resources
         });
     }
 
-    Resource ResourceService::update(const std::string &client_id, const std::string &id, const UpdateResourceRequest &req)
+    Resource ResourceService::update(const std::string &client_id, const std::string &id,
+                                     const UpdateResourceRequest &req, const ChangeContext &context)
     {
         return observed("update", [&]() -> Resource
         {
             std::optional<Resource> updated;
             try
             {
-                updated = repository_->update(client_id, id, req);
+                updated = repository_->update(client_id, id, req, context);
             }
             catch (const pqxx::unique_violation &)
             {
@@ -156,11 +158,12 @@ namespace corvus::resources
         });
     }
 
-    void ResourceService::remove(const std::string &client_id, const std::string &id)
+    void ResourceService::remove(const std::string &client_id, const std::string &id,
+                                 const ChangeContext &context)
     {
         return observed("delete", [&]() -> void
         {
-            const bool deleted = repository_->remove(client_id, id);
+            const bool deleted = repository_->remove(client_id, id, context);
             if (!deleted)
                 throw ResourceNotFound("Resource not found: " + id);
 

@@ -82,7 +82,8 @@ namespace corvus::resources
             try
             {
                 const auto create_request = parse_create_request(body);
-                const auto created = service->create(client_id, create_request);
+                const auto created = service->create(
+                    client_id, create_request, {request_id, corvus::auth::get_actor(req)});
 
                 auto response = corvus::api::respond_created(
                     to_json_value(to_json(created)), request_id);
@@ -309,7 +310,8 @@ namespace corvus::resources
             try
             {
                 const auto update_request = parse_update_request(body);
-                const auto updated = service->update(client_id, id, update_request);
+                const auto updated = service->update(
+                    client_id, id, update_request, {request_id, corvus::auth::get_actor(req)});
 
                 callback(corvus::api::respond_ok(
                     to_json_value(to_json(updated)), request_id));
@@ -377,7 +379,7 @@ namespace corvus::resources
 
             try
             {
-                service->remove(client_id, id);
+                service->remove(client_id, id, {request_id, corvus::auth::get_actor(req)});
                 callback(corvus::api::respond_ok(Json::Value(), request_id));
             }
             catch (const ResourceNotFound &e)

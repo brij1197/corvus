@@ -120,3 +120,23 @@ TEST(RequestIdTest, GenerateUuidIsDifferentAcrossThreads)
 
     EXPECT_EQ(all.size(), num_threads * per_thread);
 }
+
+TEST(RequestIdTest, RejectsUnsafeClientIds)
+{
+    using corvus::api::is_valid_request_id;
+    EXPECT_TRUE(is_valid_request_id("req-6f2a_B:1/2"));
+    EXPECT_TRUE(is_valid_request_id(std::string(128, 'a')));
+    EXPECT_FALSE(is_valid_request_id(""));
+    EXPECT_FALSE(is_valid_request_id(std::string(129, 'a')));
+    EXPECT_FALSE(is_valid_request_id("two words"));
+    EXPECT_FALSE(is_valid_request_id("line\nbreak"));
+    EXPECT_FALSE(is_valid_request_id("caf\xc3\xa9"));
+    EXPECT_FALSE(is_valid_request_id("\xff\xfe"));
+}
+
+TEST(RequestIdTest, ReplacesAnUnsafeHeaderWithAUuid)
+{
+    auto req = drogon::HttpRequest::newHttpRequest();
+    req->addHeader("X-Request-ID", "\xff\xfe");
+    EXPECT_EQ(corvus::api::get_request_id(req).size(), 36u);
+}

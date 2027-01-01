@@ -90,6 +90,8 @@ namespace corvus::auth
                 principal.client_id = info.client_id;
                 principal.scopes = parse_scopes(info.scopes);
                 principal.via_api_key = true;
+                if (!info.key_id.empty())
+                    principal.actor = "apikey:" + info.key_id;
             }
             catch (const ApiKeyBackendError &)
             {
@@ -156,6 +158,8 @@ namespace corvus::auth
                 principal.scopes = token_scopes;
             }
             principal.via_jwt = true;
+            if (!claims.subject.empty())
+                principal.actor = "jwt:" + claims.subject;
         }
 
         const auto needed = required_scope(creds.method);

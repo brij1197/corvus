@@ -228,3 +228,17 @@ TEST(MetricsTest, ThrowingSamplerIsLeftOutWithoutBreakingTheScrape)
     EXPECT_TRUE(contains(out, "test_fine 1"));
     EXPECT_TRUE(contains(out, "corvus_build_info"));
 }
+
+TEST(MetricsTest, EventOutboxAndPublishedEvents)
+{
+    Metrics m("test");
+    m.set_outbox_backlog(3, 12.5);
+    m.record_events_published("corvus:events:resources", 2);
+    m.record_events_published("corvus:events:resources", 1);
+
+    const auto text = m.serialize();
+    EXPECT_NE(text.find("corvus_event_outbox_pending 3"), std::string::npos) << text;
+    EXPECT_NE(text.find("corvus_event_outbox_oldest_age_seconds 12.5"), std::string::npos);
+    EXPECT_NE(text.find("corvus_events_published_total{stream=\"corvus:events:resources\"} 3"),
+              std::string::npos);
+}
