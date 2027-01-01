@@ -1,12 +1,15 @@
 #include "corvus/eventbus/outbox.h"
 #include "corvus/eventbus/outbox_relay.h"
 #include "corvus/db/redis_connection.h"
+#include <arpa/inet.h>
 #include <cstdlib>
 #include <gtest/gtest.h>
 #include <map>
 #include <random>
 #include <set>
+#include <sys/socket.h>
 #include <thread>
+#include <unistd.h>
 
 using namespace corvus;
 using namespace corvus::eventbus;
@@ -177,6 +180,31 @@ TEST_F(OutboxRelayTest, EventsWaitWhileRedisIsDown)
 
     EXPECT_EQ(relay().publish_pending(), 2u);
     EXPECT_EQ(published_names(), (std::vector<std::string>{"a", "b"}));
+}
+
+TEST_F(OutboxRelayTest, SendsNothingToARedisThatDoesNotAnswer)
+{
+    // Accepts connections but never replies, like a frozen Redis.
+    const int server = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(bind(server, reinterpret_cast<sockaddr *>(&addr), len), 0);
+    ASSERT_EQ(listen(server, 1), 0);
+    ASSERT_EQ(getsockname(server, reinterpret_cast<sockaddr *>(&addr), &len), 0);
+
+    db::RedisConfig frozen;
+    frozen.host = "127.0.0.1";
+    frozen.port = ntohs(addr.sin_port);
+    frozen.command_timeout_ms = 200;
+
+    enqueue_all({"a"});
+    OutboxRelay r(pool_, EventProducer(frozen));
+    // PublishError here would mean the events had already been sent.
+    EXPECT_THROW(r.publish_pending(), db::RedisCommandError);
+    EXPECT_EQ(read_backlog(*pool_).pending, 1);
+    close(server);
 }
 
 TEST_F(OutboxRelayTest, KeepsOnlyTheEventsRedisRejected)

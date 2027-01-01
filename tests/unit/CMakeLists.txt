@@ -25,6 +25,7 @@ add_executable(corvus-unit-tests
   test_redis_connection.cpp
   test_cache_aside.cpp
   test_event.cpp
+  test_outbox_relay.cpp
   test_resource_model.cpp
   test_resource_events.cpp
   test_resource_repository.cpp
@@ -83,6 +84,7 @@ gtest_add_tests(
               test_redis_connection.cpp
               test_cache_aside.cpp
               test_event.cpp
+              test_outbox_relay.cpp
               test_resource_model.cpp
               test_resource_events.cpp
               test_resource_repository.cpp

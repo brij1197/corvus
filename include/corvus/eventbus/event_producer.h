@@ -29,7 +29,8 @@ namespace corvus::eventbus
         // Doesn't connect yet, so the server can start while Redis is down.
         explicit EventProducer(db::RedisConfig config) : config_(std::move(config)) {}
 
-        // Does nothing if already connected. Throws db::RedisConfigError.
+        // Connects if needed and checks that Redis answers. Throws
+        // db::RedisConfigError or db::RedisCommandError.
         void connect();
 
         // One result per event, in order. An event reported as failed may still

@@ -9,6 +9,10 @@ namespace corvus::eventbus
     {
         if (!redis_ || !redis_->is_connected())
             redis_.emplace(config_);
+        // A frozen Redis still accepts data and runs it on waking, so each retry
+        // would publish the batch again.
+        if (!redis_->ping())
+            throw db::RedisCommandError("events Redis is not answering");
     }
 
     std::vector<PublishResult> EventProducer::publish(const std::vector<OutgoingEvent> &events)
