@@ -342,6 +342,41 @@ return 1
         return reply.integer();
     }
 
+    std::vector<PipelineReply> RedisConnection::pipeline(
+        const std::vector<std::vector<std::string>> &commands)
+    {
+        check_connection();
+
+        for (const auto &command : commands)
+        {
+            std::vector<const char *> argv;
+            std::vector<std::size_t> argvlen;
+            for (const auto &arg : command)
+            {
+                argv.push_back(arg.data());
+                argvlen.push_back(arg.size());
+            }
+            if (redisAppendCommandArgv(ctx_, static_cast<int>(argv.size()),
+                                       argv.data(), argvlen.data()) != REDIS_OK)
+                throw RedisCommandError("queueing a pipelined command failed");
+        }
+
+        std::vector<PipelineReply> replies(commands.size());
+        for (auto &out : replies)
+        {
+            void *raw = nullptr;
+            if (!is_connected() || redisGetReply(ctx_, &raw) != REDIS_OK)
+            {
+                out.text = std::string("connection lost: ") + ctx_->errstr;
+                continue;
+            }
+            const RedisReply reply(static_cast<redisReply *>(raw));
+            out.ok = !reply.is_error();
+            out.text.assign(reply->str, reply->len);
+        }
+        return replies;
+    }
+
     RedisConfig redis_config_from_env()
     {
         auto get = [](const char *var, const char *fb) -> std::string

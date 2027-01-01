@@ -78,8 +78,13 @@ The compiled binary is at `build/src/corvus-core`.
 ### C++ service only
 
 ```bash
+export CORVUS_JWT_PUBLIC_KEY="$(cat corvus_dev_pub.pem)"
+export CORVUS_EVENTS_REDIS_HOST=localhost CORVUS_EVENTS_REDIS_PORT=6381
 ./build/src/corvus-core
 ```
+
+`CORVUS_EVENTS_REDIS_HOST` is required. It must point at the `redis-events`
+service, not the cache: the cache evicts keys and loses them on restart.
 
 The service listens on `http://localhost:8080`.
 

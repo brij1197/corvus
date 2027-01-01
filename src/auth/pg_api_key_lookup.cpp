@@ -24,7 +24,7 @@ namespace corvus::auth
                 limit_query_time(txn);
                 const auto rows = txn.exec_params(
                     "SELECT k.client_id::text, k.scopes, "
-                    "       extract(epoch FROM k.expires_at)::bigint "
+                    "       extract(epoch FROM k.expires_at)::bigint, k.id::text "
                     "FROM api_keys k "
                     "JOIN clients c ON c.id = k.client_id "
                     "WHERE k.key_hash = $1 "
@@ -43,6 +43,7 @@ namespace corvus::auth
                 if (!row[2].is_null())
                     record.expires_at = std::chrono::system_clock::time_point{
                         std::chrono::seconds{row[2].as<long long>()}};
+                record.key_id = row[3].as<std::string>();
                 return record;
             }
             catch (const std::exception &e)

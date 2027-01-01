@@ -14,17 +14,8 @@ namespace corvus::gateway
                drogon::AdviceCallback &&,
                drogon::AdviceChainCallback &&next)
             {
-                std::string request_id;
-                const auto header = req->getHeader("X-Request-ID");
-                if (!header.empty())
-                {
-                    request_id = std::string(header);
-                }
-                else
-                {
-                    request_id = corvus::api::generate_uuid();
-                }
-                req->getAttributes()->insert(corvus::api::kRequestIdKey, request_id);
+                req->getAttributes()->insert(corvus::api::kRequestIdKey,
+                                             corvus::api::get_request_id(req));
 
                 next();
             });

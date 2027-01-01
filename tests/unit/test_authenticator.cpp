@@ -11,7 +11,7 @@ namespace
     const KeyCheck keys = [](const std::string &raw) -> ApiKeyInfo
     {
         if (raw == "key-a-rw")
-            return {kClientA, "read,write"};
+            return {kClientA, "read,write", "key-id-a"};
         if (raw == "key-a-ro")
             return {kClientA, "read"};
         if (raw == "key-b-rw")
@@ -231,4 +231,20 @@ TEST(IsUuidTest, AcceptsOnlyTheCanonicalForm)
     EXPECT_FALSE(is_uuid("3f2b8c1e9a4d4e6f8b2a1c3d5e7f9a0b"));
     EXPECT_FALSE(is_uuid("3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b' OR '1'='1"));
     EXPECT_FALSE(is_uuid("zf2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b"));
+}
+
+TEST(AuthenticatorTest, ActorNamesTheCredential)
+{
+    EXPECT_EQ(ok(run("GET", "", "key-a-rw")).actor, "apikey:key-id-a");
+    EXPECT_EQ(ok(run("GET", "Bearer tok-a-rw", "")).actor, "jwt:user");
+    EXPECT_EQ(ok(run("GET", "Bearer tok-a-rw", "key-a-rw")).actor, "jwt:user");
+}
+
+TEST(AuthenticatorTest, TokenWithoutSubjectFallsBackToTheKey)
+{
+    const JwtCheck anonymous = [](const std::string &) -> Claims
+    { return {"", "iss", kClientA, "read"}; };
+    EXPECT_EQ(ok(authenticate({"GET", "Bearer t", "key-a-rw"}, anonymous, keys, all_active)).actor,
+              "apikey:key-id-a");
+    EXPECT_EQ(ok(authenticate({"GET", "Bearer t", ""}, anonymous, keys, all_active)).actor, "");
 }

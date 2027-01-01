@@ -17,6 +17,10 @@ namespace corvus::auth
         bool via_api_key{false};
         bool via_jwt{false};
 
+        // Who is acting: "jwt:<subject>" when a token names one, otherwise
+        // "apikey:<key id>". Empty when neither is known.
+        std::string actor{};
+
         bool has_scope(const std::string &scope) const { return scopes.count(scope) > 0; }
     };
 

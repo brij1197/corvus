@@ -66,6 +66,10 @@ namespace corvus::metrics
 
         void set_resource_counts(std::vector<ResourceCount> counts, double unix_time);
 
+        void set_outbox_backlog(double pending, double oldest_age_seconds);
+
+        void record_events_published(std::string_view stream, std::size_t events);
+
         void add_sampled_gauge(std::string name, std::string help, Sampler sampler);
         void add_sampled_counter(std::string name, std::string help, Sampler sampler);
 
@@ -94,6 +98,9 @@ namespace corvus::metrics
         prometheus::Family<prometheus::Histogram> &db_acquire_;
         prometheus::Family<prometheus::Gauge> &resources_;
         prometheus::Gauge &resources_refreshed_;
+        prometheus::Gauge &outbox_pending_;
+        prometheus::Gauge &outbox_oldest_age_;
+        prometheus::Family<prometheus::Counter> &events_published_;
 
         std::mutex resources_mutex_;
         std::map<std::pair<std::string, std::string>, prometheus::Gauge *> resource_series_;

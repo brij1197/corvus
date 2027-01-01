@@ -32,6 +32,7 @@ namespace corvus::auth
     {
         std::string client_id;
         std::string scopes;
+        std::string key_id{};
     };
 
     struct ApiKeyRecord
@@ -39,6 +40,7 @@ namespace corvus::auth
         std::string client_id;
         std::string scopes;
         std::optional<std::chrono::system_clock::time_point> expires_at;
+        std::string key_id{};
     };
 
     using ApiKeyLookup = std::function<std::optional<ApiKeyRecord>(const std::string &key_hash)>;

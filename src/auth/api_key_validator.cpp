@@ -156,6 +156,9 @@ namespace corvus::auth
             const auto src = fields.find(kSourceField);
             if (src == fields.end() || src->second != kSourcePostgres)
                 return std::nullopt;
+            // Cached before key ids were: look it up again.
+            if (!fields.contains("key_id"))
+                return std::nullopt;
         }
 
         ApiKeyInfo info;
@@ -163,6 +166,8 @@ namespace corvus::auth
             info.client_id = it->second;
         if (const auto it = fields.find("scopes"); it != fields.end())
             info.scopes = it->second;
+        if (const auto it = fields.find("key_id"); it != fields.end())
+            info.key_id = it->second;
         return info;
     }
 
@@ -175,6 +180,7 @@ namespace corvus::auth
             conn->replace_hash(rkey,
                                {{"client_id", record.client_id},
                                 {"scopes", record.scopes},
+                                {"key_id", record.key_id},
                                 {kSourceField, kSourcePostgres}},
                                static_cast<int>(cache_ttl_for(record).count()));
             release(std::move(conn));
@@ -223,7 +229,7 @@ namespace corvus::auth
                 throw ApiKeyValidationError("Unknown, revoked or expired API key");
 
             store_in_cache(rkey, *record);
-            info = {record->client_id, record->scopes};
+            info = {record->client_id, record->scopes, record->key_id};
         }
 
         if (info.client_id.empty())

@@ -1,4 +1,5 @@
 #include "corvus/resources/resource_repository.h"
+#include "corvus/eventbus/outbox.h"
 #include "corvus/resources/cursor.h"
 #include <algorithm>
 #include <sstream>
@@ -35,7 +36,8 @@ namespace corvus::resources
 
     ResourceRepository::ResourceRepository(std::shared_ptr<db::PgPool> pool) : pool_(std::move(pool)) {}
 
-    Resource ResourceRepository::create(const std::string &client_id, const CreateResourceRequest &req)
+    Resource ResourceRepository::create(const std::string &client_id, const CreateResourceRequest &req,
+                                        const ChangeContext &context)
     {
         auto conn = pool_->acquire();
         pqxx::work txn(conn.get());
@@ -56,9 +58,12 @@ namespace corvus::resources
             req.name,
             status_val,
             metadata_val);
+
+        const auto created = row_to_resource(result[0]);
+        eventbus::enqueue(txn, eventbus::kResourceStream, resource_created(created, context));
         txn.commit();
 
-        return row_to_resource(result[0]);
+        return created;
     }
 
     std::optional<Resource> ResourceRepository::find_by_id(const std::string &client_id, const std::string &id)
@@ -126,7 +131,9 @@ namespace corvus::resources
         return out;
     }
 
-    std::optional<Resource> ResourceRepository::update(const std::string &client_id, const std::string &id, const UpdateResourceRequest &req)
+    std::optional<Resource> ResourceRepository::update(const std::string &client_id, const std::string &id,
+                                                       const UpdateResourceRequest &req,
+                                                       const ChangeContext &context)
     {
         auto conn = pool_->acquire();
         pqxx::work txn(conn.get());
@@ -160,27 +167,37 @@ namespace corvus::resources
             << " RETURNING " << select_columns();
 
         const auto result = txn.exec(sql.str());
-        txn.commit();
-
         if (result.empty())
             return std::nullopt;
-        return row_to_resource(result[0]);
+
+        const auto updated = row_to_resource(result[0]);
+        eventbus::enqueue(txn, eventbus::kResourceStream, resource_updated(updated, req, context));
+        txn.commit();
+
+        return updated;
     }
 
-    bool ResourceRepository::remove(const std::string &client_id, const std::string &id)
+    bool ResourceRepository::remove(const std::string &client_id, const std::string &id,
+                                    const ChangeContext &context)
     {
-
         auto conn = pool_->acquire();
         pqxx::work txn(conn.get());
 
         const auto result = txn.exec_params(
             "DELETE FROM resources WHERE client_id = $1 AND id = $2 "
-            "RETURNING id",
+            "RETURNING " +
+                select_columns(),
             client_id, id);
+        if (result.empty())
+            return false;
+
+        eventbus::enqueue(txn, eventbus::kResourceStream,
+                          resource_deleted(row_to_resource(result[0]), context));
         txn.commit();
 
-        return !result.empty();
+        return true;
     }
+
     std::vector<KindStatusCount> ResourceRepository::count_by_kind_status()
     {
         auto conn = pool_->acquire();

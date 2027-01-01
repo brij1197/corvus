@@ -1,6 +1,9 @@
 #include <drogon/drogon.h>
 #include "corvus/gateway/router.h"
 #include "corvus/gateway/metrics_middleware.h"
+#include "corvus/eventbus/event_producer.h"
+#include "corvus/eventbus/outbox.h"
+#include "corvus/eventbus/outbox_relay.h"
 #include "corvus/metrics/periodic_task.h"
 #include "corvus/gateway/blocking_executor.h"
 #include "corvus/gateway/health_probe.h"
@@ -28,6 +31,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -43,6 +47,8 @@ namespace
     // corvus_managed_resources is a full-table GROUP BY, so it is refreshed on
     // this schedule rather than per scrape. Matches the 15 s scrape interval.
     constexpr std::chrono::seconds kResourceCountInterval{15};
+    constexpr std::chrono::seconds kOutboxBacklogInterval{15};
+    constexpr std::chrono::milliseconds kEventRelayInterval{250};
 
     corvus::metrics::Sample sample(double value, prometheus::Labels labels = {})
     {
@@ -288,6 +294,54 @@ int main(int argc, char *argv[])
         },
         [](const std::exception &e)
         { LOG_WARN << "refreshing corvus_managed_resources failed: " << e.what(); });
+
+    std::shared_ptr<corvus::eventbus::OutboxRelay> event_relay;
+    try
+    {
+        // A connection of its own, so the relay never competes with requests.
+        corvus::db::PoolConfig relay_pool;
+        relay_pool.connection_string = corvus::db::connection_string_from_env();
+        relay_pool.min_connections = 1;
+        relay_pool.max_connections = 1;
+        event_relay = std::make_shared<corvus::eventbus::OutboxRelay>(
+            std::make_shared<corvus::db::PgPool>(relay_pool),
+            corvus::eventbus::EventProducer(corvus::eventbus::events_redis_config_from_env()));
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "FATAL: event relay: " << e.what() << "\n";
+        return 1;
+    }
+    event_relay->set_observer(
+        [metrics](std::string_view stream, std::size_t events)
+        { metrics->record_events_published(stream, events); });
+
+    // Logs when publishing starts and stops failing, not on every attempt.
+    auto relay_failing = std::make_shared<bool>(false);
+    corvus::metrics::PeriodicTask event_relay_task(
+        kEventRelayInterval,
+        [event_relay, relay_failing]
+        {
+            event_relay->publish_pending();
+            if (std::exchange(*relay_failing, false))
+                LOG_INFO << "publishing events works again";
+        },
+        [relay_failing](const std::exception &e)
+        {
+            if (!std::exchange(*relay_failing, true))
+                LOG_ERROR << "publishing events failed; they wait in the outbox: " << e.what();
+        });
+
+    corvus::metrics::PeriodicTask outbox_backlog_task(
+        kOutboxBacklogInterval,
+        [pg_pool, metrics]
+        {
+            const auto backlog = corvus::eventbus::read_backlog(*pg_pool);
+            metrics->set_outbox_backlog(static_cast<double>(backlog.pending),
+                                        backlog.oldest_age_seconds);
+        },
+        [](const std::exception &e)
+        { LOG_WARN << "refreshing the event outbox metrics failed: " << e.what(); });
 
     corvus::gateway::register_request_id_middleware();
     corvus::gateway::register_http_metrics(metrics);

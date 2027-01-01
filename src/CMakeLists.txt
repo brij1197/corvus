@@ -118,6 +118,9 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(corvus-eventbus STATIC
   eventbus/event.cpp
+  eventbus/event_producer.cpp
+  eventbus/outbox.cpp
+  eventbus/outbox_relay.cpp
 )
 
 target_include_directories(corvus-eventbus PUBLIC
@@ -126,6 +129,7 @@ target_include_directories(corvus-eventbus PUBLIC
 
 target_link_libraries(corvus-eventbus PUBLIC
   nlohmann_json::nlohmann_json
+  corvus-db
 )
 
 target_compile_features(corvus-eventbus PUBLIC cxx_std_20)
@@ -162,6 +166,7 @@ add_executable(corvus-core
 )
 
 target_link_libraries(corvus-core PRIVATE
+  corvus-eventbus
   corvus-gateway
   corvus-auth
   corvus-db

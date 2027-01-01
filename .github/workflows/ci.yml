@@ -254,6 +254,9 @@ jobs:
             redis:
               ports:
                 - "127.0.0.1:6380:6379"
+            redis-events:
+              ports:
+                - "127.0.0.1:6381:6379"
           EOF
           cat docker-compose.override.yml
 
@@ -291,6 +294,7 @@ jobs:
           PGPASSWORD="$POSTGRES_PASSWORD" \
             psql -h 127.0.0.1 -p 5433 -U corvus -d corvus -c 'SELECT 1'
           redis-cli -h 127.0.0.1 -p 6380 ping
+          redis-cli -h 127.0.0.1 -p 6381 ping
 
       - name: Show corvus-core logs
         run: |
@@ -316,6 +320,8 @@ jobs:
           CORVUS_DB_PASSWORD: corvus_ci
           CORVUS_REDIS_HOST: localhost
           CORVUS_REDIS_PORT: "6380"
+          CORVUS_EVENTS_REDIS_HOST: localhost
+          CORVUS_EVENTS_REDIS_PORT: "6381"
           CORVUS_REQUIRE_DEPS: "1"
         run: |
           if [ -d tests/integration ] && [ -n "$(find tests/integration -name '*.py' | head -1)" ]; then

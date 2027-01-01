@@ -560,3 +560,29 @@ TEST_F(ApiKeyValidatorTest, KeyIsNotCachedWhenItsExpiryCannotBeSet)
     EXPECT_EQ(redis_ttl(cache_key_for(raw)), -2) << "-2: no entry; -1: an entry that never expires";
     redis_del(cache_key_for(raw));
 }
+
+TEST_F(ApiKeyValidatorTest, KeyIdSurvivesTheCache)
+{
+    FakeKeyStore db;
+    const auto raw = unique_raw("key-id");
+    db.add(raw, {"client-pg", "read", std::nullopt, "key-1"});
+    corvus::auth::ApiKeyValidator v(local_config(), db.lookup());
+
+    EXPECT_EQ(v.validate(raw).key_id, "key-1");
+    EXPECT_EQ(v.validate(raw).key_id, "key-1");
+    EXPECT_EQ(db.calls, 1);
+    redis_del(cache_key_for(raw));
+}
+
+TEST_F(ApiKeyValidatorTest, CacheEntryWithoutAKeyIdIsLookedUpAgain)
+{
+    FakeKeyStore db;
+    const auto raw = unique_raw("old-entry");
+    db.add(raw, {"client-pg", "read", std::nullopt, "key-1"});
+    corvus::auth::ApiKeyValidator v(local_config(), db.lookup());
+
+    if (auto *r = run(("HSET " + cache_key_for(raw) + " client_id client-pg scopes read src pg").c_str()))
+        freeReplyObject(r);
+    EXPECT_EQ(v.validate(raw).key_id, "key-1");
+    redis_del(cache_key_for(raw));
+}

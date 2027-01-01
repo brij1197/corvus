@@ -9,6 +9,7 @@ networks:
 volumes:
   postgres_data:
   redis_data:
+  redis_events_data:
   prometheus_data:
   grafana_data:
   loki_data:
@@ -40,12 +41,16 @@ services:
       - CORVUS_DB_PASSWORD=${POSTGRES_PASSWORD:-corvus_dev}
       - CORVUS_REDIS_HOST=redis
       - CORVUS_REDIS_PORT=6379
+      - CORVUS_EVENTS_REDIS_HOST=redis-events
+      - CORVUS_EVENTS_REDIS_PORT=6379
       - CORVUS_JWT_PUBLIC_KEY=${CORVUS_JWT_PUBLIC_KEY}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      redis-events:
+        condition: service_started # not required: events wait in the outbox
     networks:
       - frontend
       - backend
@@ -75,7 +80,6 @@ services:
       -c max_connections=20
       -c wal_level=minimal
       -c max_wal_senders=0
-      -c synchronous_commit=off
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -117,6 +121,35 @@ services:
       resources:
         limits:
           memory: 96m
+          cpus: "0.25"
+        reservations:
+          memory: 32m
+
+  # Redis for event streams. Unlike the cache above it writes every
+  # event to disk and never evicts.
+  redis-events:
+    image: redis:7-alpine
+    command: >
+      redis-server
+      --save ""
+      --appendonly yes
+      --appendfsync always
+      --maxmemory 128mb
+      --maxmemory-policy noeviction
+    volumes:
+      - redis_events_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - datastore
+    restart: on-failure
+    deploy:
+      resources:
+        limits:
+          memory: 256m
           cpus: "0.25"
         reservations:
           memory: 32m

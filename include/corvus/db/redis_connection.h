@@ -62,6 +62,12 @@ namespace corvus::db
         redisReply *reply_;
     };
 
+    struct PipelineReply
+    {
+        bool ok{false};
+        std::string text; // the reply, or the error if !ok
+    };
+
     class RedisConnection
     {
     public:
@@ -101,6 +107,11 @@ namespace corvus::db
                           int ttl_seconds);
 
         long long hdel(const std::string &key, const std::string &field);
+
+        // Sends all commands at once and returns one reply per command. If the
+        // connection drops, the commands left without a reply are not ok.
+        // Only for commands that reply with a string or status.
+        std::vector<PipelineReply> pipeline(const std::vector<std::vector<std::string>> &commands);
 
         bool ping();
 
