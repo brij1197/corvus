@@ -118,6 +118,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(corvus-eventbus STATIC
   eventbus/event.cpp
+  eventbus/event_consumer.cpp
   eventbus/event_producer.cpp
   eventbus/outbox.cpp
   eventbus/outbox_relay.cpp

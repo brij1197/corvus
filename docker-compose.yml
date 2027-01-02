@@ -213,7 +213,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256m
+          memory: 1g # uses about 550 MB; at 256m it reread its own files nonstop and hung
           cpus: "0.5"
         reservations:
           memory: 64m

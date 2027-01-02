@@ -132,7 +132,8 @@ requests, and it scales separately from the API.
 
 Each kind of side effect is a **consumer group** named after its purpose
 (`audit`, later `notifications`). Within a group, entries are shared across
-worker replicas; every group sees every event.
+worker replicas; every group sees every event. A new group starts at the oldest
+entry in the stream, so changes made before its worker existed are processed too.
 
 Processing loop per group:
 

@@ -342,6 +342,29 @@ return 1
         return reply.integer();
     }
 
+    RedisReply RedisConnection::execute(const std::vector<std::string> &command)
+    {
+        check_connection();
+
+        std::vector<const char *> argv;
+        std::vector<std::size_t> argvlen;
+        for (const auto &arg : command)
+        {
+            argv.push_back(arg.data());
+            argvlen.push_back(arg.size());
+        }
+        auto *raw = static_cast<redisReply *>(redisCommandArgv(
+            ctx_, static_cast<int>(argv.size()), argv.data(), argvlen.data()));
+        if (!raw)
+            throw RedisCommandError(std::string("no reply from Redis: ") + ctx_->errstr);
+        if (raw->type == REDIS_REPLY_ERROR)
+        {
+            const RedisReply error(raw);
+            throw RedisCommandError(std::string(error->str, error->len));
+        }
+        return RedisReply(raw);
+    }
+
     std::vector<PipelineReply> RedisConnection::pipeline(
         const std::vector<std::vector<std::string>> &commands)
     {
