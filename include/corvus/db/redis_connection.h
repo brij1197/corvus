@@ -108,6 +108,10 @@ namespace corvus::db
 
         long long hdel(const std::string &key, const std::string &field);
 
+        // Runs one command and returns its reply, whatever its type. Throws
+        // RedisCommandError if Redis reports an error or doesn't answer.
+        RedisReply execute(const std::vector<std::string> &command);
+
         // Sends all commands at once and returns one reply per command. If the
         // connection drops, the commands left without a reply are not ok.
         // Only for commands that reply with a string or status.
